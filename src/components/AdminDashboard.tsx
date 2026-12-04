@@ -1843,7 +1843,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   };
 
   return (
-    <div className={`min-h-screen ${
+    <div className={`min-h-screen overflow-x-hidden ${
       adminTheme === 'espresso'
         ? 'admin-panel-espresso bg-[#161311] text-[#f5f0eb]'
         : adminTheme === 'light'
@@ -1923,13 +1923,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
 
       {/* Side Admin Rail (Drawer on Mobile / Static on Desktop) */}
       <aside className={`
-        fixed md:sticky top-0 inset-y-0 left-0 z-50 md:z-10 w-72 md:w-64 ${
+        fixed md:sticky top-0 inset-y-0 left-0 z-50 md:z-10 w-[82vw] max-w-[288px] md:w-64 ${
           adminTheme === 'espresso'
             ? 'bg-[#1a1512] border-r border-[#352b25] text-[#d6cdc5]'
             : adminTheme === 'light'
             ? 'bg-[#f4f2f2] border-r border-gray-300/80 text-gray-800'
             : 'bg-[#15181E] border-r border-[#272B33] text-gray-200'
-        } flex flex-col p-6 space-y-6 flex-shrink-0 h-screen transition-transform duration-300 md:transform-none
+        } flex flex-col p-5 sm:p-6 space-y-5 flex-shrink-0 h-[100dvh] md:h-screen transition-transform duration-300 md:transform-none
         ${mobileNavOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'}
       `}>
         <div className="flex items-center justify-between">

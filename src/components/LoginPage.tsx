@@ -25,7 +25,11 @@ import {
 } from 'lucide-react';
 import { Service } from '../types.ts';
 import { useAuth } from '../context/AuthContext.tsx';
-import { getApiUrl, safeParseResponse, fetchPublicSettings } from '../lib/api.ts';
+import {
+  fetchPublicSettings,
+  fetchPublicServices,
+  getCachedPublicServices,
+} from '../lib/api.ts';
 import { AnimatedLogo } from './AnimatedLogo.tsx';
 import { LoginFaqSection } from './LoginFaqSection.tsx';
 import { LoginFooter } from './LoginFooter.tsx';
@@ -61,7 +65,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [publicSettings, setPublicSettings] = useState<any>({});
 
-  const [services, setServices] = useState<Service[]>([]);
+  const [services, setServices] = useState<Service[]>(() => getCachedPublicServices());
+  const [loadingServices, setLoadingServices] = useState(false);
+  const [visibleServiceCount, setVisibleServiceCount] = useState(50);
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState('All');
   const [websiteName, setWebsiteName] = useState('SecureSMM');
@@ -241,12 +247,44 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     }
   };
 
+  // Background prefetch public services on mount so modal opens instantaneously
+  useEffect(() => {
+    let cancelled = false;
+    const prefetch = () => {
+      if (getCachedPublicServices().length === 0) {
+        setLoadingServices(true);
+      }
+      fetchPublicServices()
+        .then((data) => {
+          if (!cancelled && Array.isArray(data)) {
+            setServices(data);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoadingServices(false);
+        });
+    };
+
+    const timer = window.setTimeout(prefetch, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   useEffect(() => {
     if (showServicesModal) {
-      fetch(getApiUrl('/api/services/public'))
-        .then((res) => safeParseResponse(res))
-        .then((data) => setServices(Array.isArray(data) ? data : []))
-        .catch((err) => console.error(err));
+      setVisibleServiceCount(50);
+      if (services.length === 0) {
+        setLoadingServices(true);
+      }
+      fetchPublicServices(services.length === 0)
+        .then((data) => {
+          if (Array.isArray(data)) setServices(data);
+        })
+        .catch((err) => console.error(err))
+        .finally(() => setLoadingServices(false));
     }
   }, [showServicesModal]);
 
@@ -322,15 +360,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
   const displayError = localError || (authError ? (typeof authError === 'string' ? authError : authError.message) : null);
 
+  const visibleServices = filteredServices.slice(0, visibleServiceCount);
+
   return (
-    <div className="min-h-screen bg-[#101010] text-[#F5F5F5] flex flex-col justify-between font-sans relative selection:bg-[#FF3030] selection:text-white">
+    <div className="min-h-screen bg-[#101010] text-[#F5F5F5] flex flex-col justify-between font-sans relative overflow-x-hidden selection:bg-[#FF3030] selection:text-white">
       {/* Subtle Ambient Red Radial Glows */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-[#FF3030]/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-0 right-0 w-[500px] h-[300px] bg-[#FF3030]/5 rounded-full blur-[120px] pointer-events-none" />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[300px] sm:h-[350px] bg-[#FF3030]/10 rounded-full blur-[120px] sm:blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-0 right-0 w-[340px] sm:w-[500px] h-[250px] sm:h-[300px] bg-[#FF3030]/5 rounded-full blur-[100px] sm:blur-[120px] pointer-events-none" />
 
       {/* Top Floating Navbar: #1C1C1C with #2A2A2A border */}
-      <header className="w-full max-w-6xl mx-auto pt-4 sm:pt-6 px-4 sm:px-6 lg:px-8 z-30">
-        <div className="bg-[#1C1C1C]/90 backdrop-blur-md border border-[#2A2A2A] shadow-xl rounded-2xl sm:rounded-3xl px-5 py-3 flex items-center justify-between">
+      <header className="w-full max-w-6xl mx-auto pt-3 sm:pt-6 px-3 sm:px-6 lg:px-8 z-30">
+        <div className="bg-[#1C1C1C]/90 backdrop-blur-md border border-[#2A2A2A] shadow-xl rounded-2xl sm:rounded-3xl px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           {/* Brand Logo */}
           <div className="flex items-center space-x-2.5 cursor-pointer">
             {websiteLogo ? (
@@ -992,52 +1032,63 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       {/* Interactive Services Inspection Modal */}
       <AnimatePresence>
         {showServicesModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowServicesModal(false)}
-              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+              className="absolute inset-0 bg-black/65 backdrop-blur-sm"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-4xl bg-white border border-gray-100 rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[85vh] z-10 text-left"
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="w-full max-w-4xl bg-white border border-gray-100 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[90dvh] sm:max-h-[85vh] z-10 text-left"
             >
-              <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 font-display">Services catalog</h3>
-                  <p className="text-xs text-gray-500">Inspect the complete catalog of active social media marketing services.</p>
+              <div className="px-4 py-4 sm:p-6 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold text-gray-900 font-display truncate">
+                    Services catalog ({filteredServices.length})
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-gray-500 truncate">
+                    Inspect active social media marketing services &amp; live rates.
+                  </p>
                 </div>
                 <button
                   onClick={() => setShowServicesModal(false)}
-                  className="p-1.5 rounded-xl hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
+                  aria-label="Close Services Catalog"
+                  className="p-2 rounded-xl hover:bg-gray-100 text-gray-500 hover:text-gray-800 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-4 bg-gray-50/70 border-b border-gray-100 flex flex-col md:flex-row gap-3 items-center">
+              <div className="p-3 sm:p-4 bg-gray-50/80 border-b border-gray-100 flex flex-col md:flex-row gap-2.5 sm:gap-3 items-stretch md:items-center">
                 <div className="w-full md:flex-1 relative">
-                  <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-gray-400" />
+                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input
                     type="text"
                     placeholder="Search active services..."
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setVisibleServiceCount(50);
+                    }}
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-gray-200 text-xs text-gray-900 placeholder-gray-400 focus:outline-none focus:border-red-500 transition-colors shadow-sm"
                   />
                 </div>
 
-                <div className="flex gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar self-start md:self-center">
+                <div className="flex gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar touch-scroll-x">
                   {categories.map((cat, idx) => (
                     <button
                       key={idx}
-                      onClick={() => setFilterCategory(cat)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                      onClick={() => {
+                        setFilterCategory(cat);
+                        setVisibleServiceCount(50);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                         filterCategory === cat
                           ? 'bg-red-600 text-white shadow-sm'
                           : 'bg-white hover:bg-gray-100 text-gray-600 border border-gray-200'
@@ -1049,56 +1100,110 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6">
-                <div className="rounded-2xl border border-gray-100 overflow-hidden shadow-sm">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-gray-100 bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider">
-                        <th className="px-4 py-3">ID</th>
-                        <th className="px-4 py-3">Service Name</th>
-                        <th className="px-4 py-3 text-right">Price per 1k</th>
-                        <th className="px-4 py-3 text-center">Min / Max</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 text-xs">
-                      {filteredServices.length > 0 ? (
-                        filteredServices.map((srv) => (
-                          <tr key={srv.id} className="hover:bg-gray-50/80 transition-colors">
-                            <td className="px-4 py-3 text-gray-400 font-mono">#{srv.id}</td>
-                            <td className="px-4 py-3">
-                              <div className="font-semibold text-gray-900">{srv.name}</div>
-                              {srv.description && (
-                                <div className="text-[10px] text-gray-500 mt-0.5">{srv.description}</div>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600">
-                              ${srv.pricePerThousand.toFixed(2)}
-                            </td>
-                            <td className="px-4 py-3 text-center text-gray-500 font-mono">
-                              {srv.minAmount} / {srv.maxAmount}
-                            </td>
+              <div className="flex-1 overflow-y-auto p-3 sm:p-6">
+                {loadingServices && services.length === 0 ? (
+                  <div className="space-y-2.5 py-2">
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                      <div key={n} className="h-14 rounded-2xl bg-gray-100 animate-pulse" />
+                    ))}
+                  </div>
+                ) : filteredServices.length === 0 ? (
+                  <div className="text-center py-12 text-gray-400 font-mono text-xs">
+                    No matching services found.
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Card View (< 640px) */}
+                    <div className="sm:hidden space-y-2.5">
+                      {visibleServices.map((srv) => (
+                        <div
+                          key={srv.id}
+                          className="p-3.5 rounded-2xl border border-gray-200 bg-white shadow-xs flex flex-col gap-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 mb-0.5">
+                                <span className="text-[11px] font-mono font-bold text-red-600">#{srv.id}</span>
+                                <span className="text-[10px] px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 font-semibold truncate">
+                                  {srv.categoryName || 'General'}
+                                </span>
+                              </div>
+                              <div className="font-bold text-xs text-gray-900 leading-snug">{srv.name}</div>
+                            </div>
+                            <div className="text-right shrink-0 font-mono tabular-nums">
+                              <div className="text-xs font-black text-emerald-600">
+                                ₹{srv.pricePerThousand.toFixed(2)}
+                              </div>
+                              <div className="text-[10px] text-gray-400">/ 1K</div>
+                            </div>
+                          </div>
+                          {srv.description && (
+                            <p className="text-[11px] text-gray-500 line-clamp-2">{srv.description}</p>
+                          )}
+                          <div className="flex items-center justify-between pt-1 border-t border-gray-100 text-[11px] font-mono text-gray-500 tabular-nums">
+                            <span>Min: {srv.minAmount.toLocaleString()}</span>
+                            <span>Max: {srv.maxAmount.toLocaleString()}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Tablet & Laptop Table View (>= 640px) */}
+                    <div className="hidden sm:block rounded-2xl border border-gray-100 overflow-hidden shadow-sm">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-gray-100 bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider">
+                            <th className="px-4 py-3">ID</th>
+                            <th className="px-4 py-3">Service Name</th>
+                            <th className="px-4 py-3 text-right">Price per 1k</th>
+                            <th className="px-4 py-3 text-center">Min / Max</th>
                           </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan={4} className="text-center py-12 text-gray-400 font-mono">
-                            No matching services found.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 text-xs">
+                          {visibleServices.map((srv) => (
+                            <tr key={srv.id} className="hover:bg-gray-50/80 transition-colors">
+                              <td className="px-4 py-3 text-gray-400 font-mono tabular-nums">#{srv.id}</td>
+                              <td className="px-4 py-3">
+                                <div className="font-semibold text-gray-900">{srv.name}</div>
+                                {srv.description && (
+                                  <div className="text-[10px] text-gray-500 mt-0.5">{srv.description}</div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600 tabular-nums whitespace-nowrap">
+                                ₹{srv.pricePerThousand.toFixed(2)}
+                              </td>
+                              <td className="px-4 py-3 text-center text-gray-500 font-mono tabular-nums whitespace-nowrap">
+                                {srv.minAmount.toLocaleString()} / {srv.maxAmount.toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {filteredServices.length > visibleServiceCount && (
+                      <div className="mt-4 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleServiceCount((c) => c + 50)}
+                          className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          Show more services ({filteredServices.length - visibleServiceCount} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
-              <div className="p-4 border-t border-gray-100 bg-gray-50 flex justify-between items-center text-xs">
-                <div className="text-gray-500 flex items-center space-x-1">
-                  <Users className="w-3.5 h-3.5 text-red-500" />
-                  <span>Public Services Explorer</span>
+              <div className="px-4 py-3 sm:p-4 border-t border-gray-100 bg-gray-50 flex justify-between items-center text-xs gap-2">
+                <div className="text-gray-500 flex items-center space-x-1.5 truncate">
+                  <Users className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                  <span className="truncate">Public Services Explorer</span>
                 </div>
                 <button
                   onClick={() => setShowServicesModal(false)}
-                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold transition-all cursor-pointer shadow-sm"
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold transition-all cursor-pointer shadow-sm shrink-0"
                 >
                   Close Catalog
                 </button>

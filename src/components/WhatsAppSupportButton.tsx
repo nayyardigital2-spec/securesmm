@@ -20,7 +20,7 @@ export const WhatsAppSupportButton: React.FC<WhatsAppSupportButtonProps> = ({
   return (
     <div 
       id="user-whatsapp-support-container"
-      className="fixed bottom-20 md:bottom-6 left-4 sm:left-6 z-40 select-none"
+      className="fixed bottom-24 left-3 md:bottom-6 md:left-6 z-30 select-none"
     >
       <div className="relative group">
         {/* Subtle breathing green glow */}
@@ -33,7 +33,7 @@ export const WhatsAppSupportButton: React.FC<WhatsAppSupportButtonProps> = ({
           rel="noopener noreferrer"
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.92 }}
-          className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full shadow-2xl hover:shadow-[0_0_25px_rgba(37,211,102,0.6)] flex items-center justify-center transition-all cursor-pointer overflow-hidden block"
+          className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full shadow-2xl hover:shadow-[0_0_25px_rgba(37,211,102,0.6)] flex items-center justify-center transition-all cursor-pointer overflow-hidden block"
           aria-label="WhatsApp Support"
           title="WhatsApp Support"
         >

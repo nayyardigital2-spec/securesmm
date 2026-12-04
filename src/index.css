@@ -780,9 +780,13 @@ body {
   .avatar-eyes-group,
   .avatar-head-group,
   .ai-launcher-floating,
-  .ai-launcher-bounce {
+  .ai-launcher-bounce,
+  .animate-pulse-glow,
+  .animate-pulse,
+  .animate-ping {
     animation: none !important;
   }
 }
+
 
 

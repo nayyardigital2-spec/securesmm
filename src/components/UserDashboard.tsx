@@ -81,7 +81,14 @@ import {
 import { AiChatBot } from './AiChatBot.tsx';
 import { WhatsAppSupportButton } from './WhatsAppSupportButton.tsx';
 import { AddFundsSection } from './AddFundsSection.tsx';
-import { fetchPublicSettings, getApiUrl } from '../lib/api.ts';
+import {
+  fetchPublicSettings,
+  fetchUserCategories,
+  fetchUserServices,
+  getCachedUserCategories,
+  getCachedUserServices,
+  getApiUrl,
+} from '../lib/api.ts';
 
 interface UserDashboardProps {
   user: User;
@@ -101,8 +108,13 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   onToggleAdminView,
 }) => {
   const [activeTab, setActiveTab] = useState('new-order');
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [services, setServices] = useState<Service[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() => getCachedUserCategories());
+  const [services, setServices] = useState<Service[]>(() => getCachedUserServices());
+  const [loadingCatalog, setLoadingCatalog] = useState<boolean>(
+    () => getCachedUserCategories().length === 0 || getCachedUserServices().length === 0
+  );
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState(60);
+  const lastCatalogFetchRef = React.useRef<number>(0);
   const [orders, setOrders] = useState<Order[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [tickets, setTickets] = useState<TicketType[]>([]);
@@ -277,7 +289,34 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     setCustomProviderKey(user.customProviderKey || '');
   }, [user]);
 
-  // Initial Data Fetch
+  // Background Catalog Prefetch on mount / token change (instant arrival)
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    const shouldShowLoader = categories.length === 0 && services.length === 0;
+    if (shouldShowLoader) setLoadingCatalog(true);
+
+    const pCats = fetchUserCategories(token).then((data) => {
+      if (!cancelled && Array.isArray(data)) setCategories(data);
+    });
+    const pSrvs = fetchUserServices(token).then((data) => {
+      if (!cancelled && Array.isArray(data)) setServices(data);
+    });
+
+    Promise.all([pCats, pSrvs])
+      .then(() => {
+        lastCatalogFetchRef.current = Date.now();
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCatalog(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Tab-specific Data Fetch (non-blocking, independent updates, avoids redundant catalog fetches)
   useEffect(() => {
     fetchDashboardData();
   }, [token, activeTab]);
@@ -290,21 +329,29 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const fetchDashboardData = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
+      const catalogStale =
+        categories.length === 0 ||
+        services.length === 0 ||
+        Date.now() - lastCatalogFetchRef.current > 45_000;
 
       if (activeTab === 'new-order' || activeTab === 'mass-order') {
-        const [catRes, srvRes, annRes, favRes, ordRes] = await Promise.all([
-          fetch('/api/user/categories', { headers }),
-          fetch('/api/user/services', { headers }),
-          fetch('/api/user/announcements', { headers }),
-          fetch('/api/user/favorites', { headers }),
-          fetch('/api/user/orders', { headers }),
-        ]);
-
-        if (catRes.ok) setCategories(await safeJson(catRes));
-        if (srvRes.ok) setServices(await safeJson(srvRes));
-        if (annRes.ok) setAnnouncements(await safeJson(annRes));
-        if (favRes.ok) setFavorites(await safeJson(favRes));
-        if (ordRes.ok) setOrders(await safeJson(ordRes));
+        if (catalogStale) {
+          fetchUserCategories(token).then((data) => Array.isArray(data) && setCategories(data));
+          fetchUserServices(token).then((data) => Array.isArray(data) && setServices(data));
+          lastCatalogFetchRef.current = Date.now();
+        }
+        fetch('/api/user/announcements', { headers })
+          .then((r) => (r.ok ? safeJson(r) : null))
+          .then((d) => d && setAnnouncements(d))
+          .catch(() => {});
+        fetch('/api/user/favorites', { headers })
+          .then((r) => (r.ok ? safeJson(r) : null))
+          .then((d) => d && setFavorites(d))
+          .catch(() => {});
+        fetch('/api/user/orders', { headers })
+          .then((r) => (r.ok ? safeJson(r) : null))
+          .then((d) => d && setOrders(d))
+          .catch(() => {});
       } else if (activeTab === 'orders') {
         const res = await fetch('/api/user/orders', { headers });
         if (res.ok) setOrders(await safeJson(res));
@@ -315,14 +362,21 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         const res = await fetch('/api/user/tickets', { headers });
         if (res.ok) setTickets(await safeJson(res));
       } else if (activeTab === 'services') {
-        const [catRes, srvRes, favRes] = await Promise.all([
-          fetch('/api/user/categories', { headers }),
-          fetch('/api/user/services', { headers }),
-          fetch('/api/user/favorites', { headers }),
-        ]);
-        if (catRes.ok) setCategories(await safeJson(catRes));
-        if (srvRes.ok) setServices(await safeJson(srvRes));
-        if (favRes.ok) setFavorites(await safeJson(favRes));
+        if (catalogStale) {
+          if (categories.length === 0 && services.length === 0) setLoadingCatalog(true);
+          Promise.all([
+            fetchUserCategories(token).then((d) => Array.isArray(d) && setCategories(d)),
+            fetchUserServices(token).then((d) => Array.isArray(d) && setServices(d)),
+          ])
+            .then(() => {
+              lastCatalogFetchRef.current = Date.now();
+            })
+            .finally(() => setLoadingCatalog(false));
+        }
+        fetch('/api/user/favorites', { headers })
+          .then((r) => (r.ok ? safeJson(r) : null))
+          .then((d) => d && setFavorites(d))
+          .catch(() => {});
       } else if (activeTab === 'affiliate') {
         const res = await fetch('/api/user/affiliate', { headers });
         if (res.ok) setAffiliateCode(await safeJson(res));
@@ -1050,9 +1104,21 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         {/* 2A. LEFT SIDEBAR (CSS Selector 2) */}
         {/* ========================================================================= */}
         <aside className={`
-          fixed md:relative inset-y-0 left-0 z-50 md:z-10 w-72 md:w-64 bg-[#101010] md:bg-transparent text-gray-200 flex flex-col space-y-4 flex-shrink-0 transition-transform duration-300 md:transform-none p-4 md:p-0 border-r border-[#2A2A2A] md:border-none
+          fixed md:relative inset-y-0 left-0 z-50 md:z-10 w-[82vw] max-w-[300px] md:w-64 h-[100dvh] md:h-auto overflow-y-auto md:overflow-visible bg-[#101010] md:bg-transparent text-gray-200 flex flex-col space-y-4 flex-shrink-0 transition-transform duration-300 md:transform-none p-4 pb-8 md:p-0 border-r border-[#2A2A2A] md:border-none
           ${mobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'}
         `}>
+          {/* Mobile Drawer Close Header */}
+          <div className="md:hidden flex items-center justify-between pb-1">
+            <AnimatedLogo size="sm" showText={true} theme="dark" />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close Navigation Drawer"
+              className="p-2 rounded-xl bg-[#1C1C1C] border border-[#2A2A2A] text-gray-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
           {/* Top Red Balance & Level Card (SecureSMM Bold Red) */}
           <div className="bg-gradient-to-br from-[#FF3030] to-[#C91A1A] text-white rounded-3xl p-5 shadow-[0_8px_30px_rgba(255,48,48,0.3)] border border-[#FF3030]/30 text-left relative overflow-hidden">
             {/* Subtle light bubble in background */}
@@ -1107,7 +1173,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           </div>
 
           {/* Navigation Menu List (SecureSMM Dark Red Style) */}
-          <nav className="space-y-1.5 overflow-y-auto max-h-[calc(100vh-360px)] pr-1 scrollbar-none">
+          <nav className="space-y-1.5 pr-1">
             {/* Admin Panel Quick Switcher in Sidebar */}
             {(isAdmin || user.role === 'admin' || user.email?.toLowerCase().trim() === 'upyashi3114@gmail.com' || user.email?.toLowerCase().trim() === 'bhattg805@gmail.com') && (
               <button
@@ -1288,62 +1354,62 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           {/* ========================================================================= */}
           {/* 4 STAT METRIC CARDS (Exact match to screenshot) */}
           {/* ========================================================================= */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {/* 1. BALANCE */}
-            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-3xl p-5 shadow-xl flex flex-col justify-between transition-all">
-              <div className="w-10 h-10 rounded-2xl bg-[#FF3030] text-white flex items-center justify-center shadow-md">
-                <CreditCard className="w-5 h-5" />
+            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 shadow-xl flex flex-col justify-between transition-all min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#FF3030] text-white flex items-center justify-center shadow-md">
+                <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4 min-w-0">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
                   BALANCE
                 </div>
-                <div className="text-xl sm:text-2xl font-black mt-0.5 text-white font-sans">
+                <div className="text-lg sm:text-2xl font-black mt-0.5 text-white font-sans tabular-nums truncate">
                   {formatAmount(user.balance)}
                 </div>
               </div>
             </div>
 
             {/* 2. TOTAL ORDERS */}
-            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-3xl p-5 shadow-xl flex flex-col justify-between transition-all">
-              <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
-                <List className="w-5 h-5" />
+            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 shadow-xl flex flex-col justify-between transition-all min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
+                <List className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4 min-w-0">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
                   TOTAL ORDERS
                 </div>
-                <div className="text-xl sm:text-2xl font-black mt-0.5 text-white font-sans">
+                <div className="text-lg sm:text-2xl font-black mt-0.5 text-white font-sans tabular-nums truncate">
                   {totalOrdersCount}
                 </div>
               </div>
             </div>
 
             {/* 3. TOTAL SPENT */}
-            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-3xl p-5 shadow-xl flex flex-col justify-between transition-all">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
-                <TrendingUp className="w-5 h-5" />
+            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 shadow-xl flex flex-col justify-between transition-all min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md">
+                <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4 min-w-0">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
                   TOTAL SPENT
                 </div>
-                <div className="text-xl sm:text-2xl font-black mt-0.5 text-white font-sans">
+                <div className="text-lg sm:text-2xl font-black mt-0.5 text-white font-sans tabular-nums truncate">
                   {totalSpentFormatted}
                 </div>
               </div>
             </div>
 
             {/* 4. LEVEL */}
-            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-3xl p-5 shadow-xl flex flex-col justify-between transition-all">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md">
-                <Award className="w-5 h-5" />
+            <div className="bg-[#1C1C1C] border border-[#2A2A2A] hover:border-[#FF3030]/50 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 shadow-xl flex flex-col justify-between transition-all min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md">
+                <Award className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4 min-w-0">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
                   LEVEL
                 </div>
-                <div className="text-xl sm:text-2xl font-black mt-0.5 text-white font-sans">
+                <div className="text-lg sm:text-2xl font-black mt-0.5 text-white font-sans truncate">
                   Bronze
                 </div>
               </div>
@@ -1354,9 +1420,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           {/* TAB 1: NEW ORDER / DASHBOARD (SecureSMM Dark Red Style) */}
           {/* ========================================================================= */}
           {activeTab === 'new-order' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
               {/* Left Column: Place New Order Form */}
-              <div className="lg:col-span-2 bg-[#1C1C1C] border border-[#2A2A2A] text-white rounded-3xl p-6 sm:p-8 shadow-2xl">
+              <div className="lg:col-span-2 bg-[#1C1C1C] border border-[#2A2A2A] text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-2xl">
                 {/* Header with red circle lightning */}
                 <div className="flex items-center space-x-3 mb-6">
                   <div className="w-9 h-9 rounded-full bg-[#FF3030] text-white flex items-center justify-center shadow-[0_2px_12px_rgba(255,48,48,0.4)]">
@@ -1413,7 +1479,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   <label className="block text-[11px] font-extrabold uppercase tracking-wider mb-2.5 text-gray-400">
                     Step 1: Choose Platform
                   </label>
-                  <div className="flex flex-wrap gap-2.5">
+                  <div className="flex flex-nowrap overflow-x-auto sm:flex-wrap gap-2 sm:gap-2.5 pb-1 no-scrollbar touch-scroll-x">
                     {platforms.map((p) => {
                       const PIcon = p.icon;
                       const isSel = selectedPlatform === p.id;
@@ -1427,7 +1493,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                             setSelectedPlatform(p.id);
                             setNewOrder(prev => ({ ...prev, categoryId: '', serviceId: '' }));
                           }}
-                          className={`relative px-3.5 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer border overflow-hidden group select-none ${
+                          className={`relative shrink-0 whitespace-nowrap px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer border overflow-hidden group select-none ${
                             isSel
                               ? 'bg-[#FF3030] border-[#FF3030] text-white shadow-[0_4px_16px_rgba(255,48,48,0.35)]'
                               : 'bg-[#141414] border-[#2A2A2A] text-gray-300 hover:border-[#FF3030]/50 hover:text-white'
@@ -1624,10 +1690,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border border-[#2A2A2A] bg-[#1C1C1C] text-white shadow-2xl overflow-hidden backdrop-blur-md"
                         >
                           {/* Categories List */}
-                          <div className="max-h-64 overflow-y-auto p-1.5 space-y-1">
+                          <div className="max-h-[45dvh] sm:max-h-64 overflow-y-auto p-1.5 space-y-1">
                             {displayedCategories.length === 0 ? (
                               <div className="py-6 text-center text-xs text-gray-400">
-                                No matching categories found
+                                {loadingCatalog ? 'Loading categories...' : 'No matching categories found'}
                               </div>
                             ) : (
                               displayedCategories.map((cat) => {
@@ -1707,10 +1773,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border border-[#2A2A2A] bg-[#1C1C1C] text-white shadow-2xl overflow-hidden backdrop-blur-md"
                         >
                           {/* Services List */}
-                          <div className="max-h-64 overflow-y-auto p-1.5 space-y-1">
+                          <div className="max-h-[45dvh] sm:max-h-64 overflow-y-auto p-1.5 space-y-1">
                             {displayedServices.length === 0 ? (
                               <div className="py-6 text-center text-xs text-gray-400">
-                                No matching services found
+                                {loadingCatalog ? 'Loading services...' : 'No matching services found'}
                               </div>
                             ) : (
                               displayedServices.map((s) => {
@@ -2500,66 +2566,184 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           {/* ========================================================================= */}
           {/* TAB 4: SERVICES CATALOG */}
           {/* ========================================================================= */}
-          {activeTab === 'services' && (
-            <div className="bg-[#1C1C1C] rounded-3xl border border-[#2A2A2A] shadow-2xl p-6 space-y-6 text-white">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-black text-white">Services Catalog</h2>
-                  <p className="text-xs text-gray-400">Search over 2,780+ active reseller services</p>
+          {activeTab === 'services' && (() => {
+            const catFiltered = services.filter((s) => {
+              const matchesSearch =
+                s.name.toLowerCase().includes(serviceSearch.toLowerCase()) ||
+                String(s.id).includes(serviceSearch.trim());
+              const matchesCategory =
+                selectedServiceCategory === 'All' ||
+                String(s.categoryId) === selectedServiceCategory;
+              return matchesSearch && matchesCategory;
+            });
+            const visibleCatalogServices = catFiltered.slice(0, catalogVisibleCount);
+
+            return (
+              <div className="bg-[#1C1C1C] rounded-2xl sm:rounded-3xl border border-[#2A2A2A] shadow-2xl p-4 sm:p-6 space-y-4 sm:space-y-6 text-white">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                  <div>
+                    <h2 className="text-lg font-black text-white">Services Catalog</h2>
+                    <p className="text-xs text-gray-400 tabular-nums">
+                      Showing {catFiltered.length} of {services.length} active reseller services
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5 w-full lg:w-auto">
+                    <select
+                      aria-label="Filter by category"
+                      value={selectedServiceCategory}
+                      onChange={(e) => {
+                        setSelectedServiceCategory(e.target.value);
+                        setCatalogVisibleCount(60);
+                      }}
+                      className="w-full sm:w-52 px-3.5 py-2.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-white text-xs font-bold focus:outline-none focus:border-[#FF3030]"
+                    >
+                      <option value="All">All Categories ({categories.length})</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={String(c.id)}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="relative w-full sm:w-72">
+                      <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="Search by service name or ID..."
+                        value={serviceSearch}
+                        onChange={(e) => {
+                          setServiceSearch(e.target.value);
+                          setCatalogVisibleCount(60);
+                        }}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-white text-xs font-bold focus:outline-none focus:border-[#FF3030]"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search services..."
-                    value={serviceSearch}
-                    onChange={(e) => setServiceSearch(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-white text-xs font-bold focus:outline-none focus:border-[#FF3030]"
-                  />
-                </div>
-              </div>
+                {loadingCatalog && services.length === 0 ? (
+                  <div className="space-y-3 py-2">
+                    {[1, 2, 3, 4, 5, 6].map((idx) => (
+                      <div key={idx} className="h-16 rounded-2xl bg-[#141414] border border-[#2A2A2A] animate-pulse" />
+                    ))}
+                  </div>
+                ) : catFiltered.length === 0 ? (
+                  <div className="py-12 text-center rounded-2xl bg-[#141414] border border-[#2A2A2A] text-xs text-gray-400">
+                    No matching services found. Try clearing your search or category filter.
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Card List (< 640px) */}
+                    <div className="sm:hidden space-y-3">
+                      {visibleCatalogServices.map((s) => (
+                        <div
+                          key={s.id}
+                          className="p-3.5 rounded-2xl bg-[#141414] border border-[#2A2A2A] flex flex-col gap-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-mono font-bold text-[#FF3030]">#{s.id}</span>
+                              <div className="text-xs font-bold text-white leading-snug mt-0.5">{s.name}</div>
+                            </div>
+                            <div className="text-right shrink-0 font-mono tabular-nums">
+                              <div className="text-sm font-black text-[#FF3030]">
+                                {formatAmount(s.pricePerThousand)}
+                              </div>
+                              <div className="text-[10px] text-gray-400">per 1K</div>
+                            </div>
+                          </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#141414] border-b border-[#2A2A2A] text-gray-400 text-[11px] font-extrabold uppercase tracking-wider">
-                      <th className="px-4 py-3">ID</th>
-                      <th className="px-4 py-3">Service Name</th>
-                      <th className="px-4 py-3 text-right">Rate / 1K</th>
-                      <th className="px-4 py-3 text-center">Min / Max</th>
-                      <th className="px-4 py-3 text-center">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#2A2A2A] text-xs font-semibold">
-                    {services
-                      .filter(s => s.name.toLowerCase().includes(serviceSearch.toLowerCase()))
-                      .map((s) => (
-                        <tr key={s.id} className="hover:bg-[#252525] transition-colors">
-                          <td className="px-4 py-3 font-mono font-bold text-gray-400">#{s.id}</td>
-                          <td className="px-4 py-3 font-bold text-white">
-                            <span>{s.name}</span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-black text-[#FF3030]">{formatAmount(s.pricePerThousand)}</td>
-                          <td className="px-4 py-3 text-center font-mono text-gray-300">{s.minAmount} / {s.maxAmount}</td>
-                          <td className="px-4 py-3 text-center">
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2A2A2A]">
+                            <span className="text-[11px] font-mono text-gray-400 tabular-nums">
+                              Min {s.minAmount.toLocaleString()} · Max {s.maxAmount.toLocaleString()}
+                            </span>
                             <button
+                              type="button"
                               onClick={() => {
-                                setNewOrder({ categoryId: String(s.categoryId), serviceId: String(s.id), link: '', quantity: '', coupon: '' });
+                                setNewOrder({
+                                  categoryId: String(s.categoryId),
+                                  serviceId: String(s.id),
+                                  link: '',
+                                  quantity: '',
+                                  coupon: '',
+                                });
                                 setActiveTab('new-order');
                               }}
-                              className="px-3 py-1 rounded-xl bg-[#FF3030] hover:bg-[#E02424] text-white font-bold text-[10px] cursor-pointer shadow-sm"
+                              className="px-4 py-2 rounded-xl bg-[#FF3030] hover:bg-[#E02424] text-white font-bold text-xs cursor-pointer shadow-sm active:scale-95 shrink-0"
                             >
-                              Order
+                              Order Now
                             </button>
-                          </td>
-                        </tr>
+                          </div>
+                        </div>
                       ))}
-                  </tbody>
-                </table>
+                    </div>
+
+                    {/* Tablet & Laptop Table (>= 640px) */}
+                    <div className="hidden sm:block overflow-x-auto responsive-table-wrapper">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#141414] border-b border-[#2A2A2A] text-gray-400 text-[11px] font-extrabold uppercase tracking-wider">
+                            <th className="px-4 py-3">ID</th>
+                            <th className="px-4 py-3">Service Name</th>
+                            <th className="px-4 py-3 text-right">Rate / 1K</th>
+                            <th className="px-4 py-3 text-center">Min / Max</th>
+                            <th className="px-4 py-3 text-center">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#2A2A2A] text-xs font-semibold">
+                          {visibleCatalogServices.map((s) => (
+                            <tr key={s.id} className="hover:bg-[#252525] transition-colors">
+                              <td className="px-4 py-3 font-mono font-bold text-gray-400 tabular-nums">#{s.id}</td>
+                              <td className="px-4 py-3 font-bold text-white">
+                                <span>{s.name}</span>
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-black text-[#FF3030] tabular-nums whitespace-nowrap">
+                                {formatAmount(s.pricePerThousand)}
+                              </td>
+                              <td className="px-4 py-3 text-center font-mono text-gray-300 tabular-nums whitespace-nowrap">
+                                {s.minAmount.toLocaleString()} / {s.maxAmount.toLocaleString()}
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNewOrder({
+                                      categoryId: String(s.categoryId),
+                                      serviceId: String(s.id),
+                                      link: '',
+                                      quantity: '',
+                                      coupon: '',
+                                    });
+                                    setActiveTab('new-order');
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-xl bg-[#FF3030] hover:bg-[#E02424] text-white font-bold text-xs cursor-pointer shadow-sm"
+                                >
+                                  Order
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {catFiltered.length > catalogVisibleCount && (
+                      <div className="pt-2 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => setCatalogVisibleCount((c) => c + 60)}
+                          className="px-5 py-2.5 rounded-2xl bg-[#141414] hover:bg-[#252525] border border-[#2A2A2A] text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          Load more services ({catFiltered.length - catalogVisibleCount} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ========================================================================= */}
           {/* TAB 5: ADD FUNDS */}
@@ -3537,7 +3721,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('new-order')}
-            className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
+            className={`w-full min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               activeTab === 'new-order'
                 ? 'text-red-600 dark:text-red-500 font-bold'
                 : isDarkMode
@@ -3553,7 +3737,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
+            className={`w-full min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               activeTab === 'orders'
                 ? 'text-red-600 dark:text-red-500 font-bold'
                 : isDarkMode
@@ -3569,7 +3753,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('add-funds')}
-            className="w-full flex flex-col items-center justify-center -mt-6 cursor-pointer group focus:outline-none"
+            className="w-full min-h-[44px] flex flex-col items-center justify-center -mt-6 cursor-pointer group focus:outline-none"
           >
             <div
               className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-red-600 to-rose-500 text-white flex items-center justify-center shadow-lg shadow-red-600/40 transition-all duration-200 active:scale-90 group-hover:scale-105 ring-4 ${
@@ -3595,7 +3779,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('services')}
-            className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
+            className={`w-full min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               activeTab === 'services'
                 ? 'text-red-600 dark:text-red-500 font-bold'
                 : isDarkMode
@@ -3611,7 +3795,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className={`w-full flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
+            className={`w-full min-h-[44px] flex flex-col items-center justify-center py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               mobileMenuOpen || ['tickets', 'ai-chat', 'refill-history', 'child-panels', 'affiliate', 'blogs', 'faq', 'contact-us', 'api-docs'].includes(activeTab)
                 ? 'text-red-600 dark:text-red-500 font-bold'
                 : isDarkMode

@@ -1276,6 +1276,165 @@ async function initAdminUserAndUnblock() {
 }
 initAdminUserAndUnblock();
 
+// ==========================================
+// FAST IN-MEMORY CATALOG CACHE & SEEDING
+// ==========================================
+let cachedPublicServices: any[] | null = null;
+let cachedPublicServicesTs = 0;
+let cachedUserCategories: any[] | null = null;
+let cachedUserCategoriesTs = 0;
+let cachedUserServices: any[] | null = null;
+let cachedUserServicesTs = 0;
+const CATALOG_CACHE_TTL = 60000; // 60 seconds in-memory cache for instant arrival
+
+export function invalidateCatalogCache() {
+  cachedPublicServices = null;
+  cachedPublicServicesTs = 0;
+  cachedUserCategories = null;
+  cachedUserCategoriesTs = 0;
+  cachedUserServices = null;
+  cachedUserServicesTs = 0;
+}
+
+async function initDefaultCatalog() {
+  try {
+    const seededSetting = await db
+      .select()
+      .from(settings)
+      .where(eq(settings.key, 'catalogSeeded'))
+      .limit(1);
+
+    if (seededSetting.length > 0 && seededSetting[0].value === 'true') {
+      return;
+    }
+
+    const existingCats = await db.select({ id: categories.id }).from(categories).limit(1);
+    if (existingCats.length > 0) {
+      await db
+        .insert(settings)
+        .values({ key: 'catalogSeeded', value: 'true' })
+        .onConflictDoUpdate({
+          target: settings.key,
+          set: { value: 'true', updatedAt: new Date() },
+        })
+        .catch(() => {});
+      return;
+    }
+
+    const seedData = [
+      {
+        name: 'Instagram Growth',
+        icon: 'instagram',
+        sortOrder: 1,
+        services: [
+          { name: 'Instagram Followers [Non-Drop • 30D Refill • Instant Start]', description: 'High-retention real-looking profiles with 30-day auto refill guarantee. Instant start within 0-5 minutes.', pricePerThousand: 42.0, minAmount: 50, maxAmount: 100000, icon: 'instagram' },
+          { name: 'Instagram Followers [Indian Real Profiles • HQ]', description: 'Targeted Indian profiles, steady natural delivery speed, ideal for business & creator pages.', pricePerThousand: 95.0, minAmount: 100, maxAmount: 50000, icon: 'instagram' },
+          { name: 'Instagram Likes [Fast • Real Engagement]', description: 'Instant likes delivery on posts & reels. Safe for reach and explore page boost.', pricePerThousand: 14.0, minAmount: 20, maxAmount: 100000, icon: 'instagram' },
+          { name: 'Instagram Reels Views [Ultra Fast • Viral Boost]', description: 'High-speed reels views starting immediately to boost organic discovery.', pricePerThousand: 4.5, minAmount: 100, maxAmount: 1000000, icon: 'instagram' },
+        ],
+      },
+      {
+        name: 'YouTube Promotion',
+        icon: 'youtube',
+        sortOrder: 2,
+        services: [
+          { name: 'YouTube Views [High Retention • Monetization Safe]', description: 'Organic-source retention views safe for monetized and growing channels.', pricePerThousand: 88.0, minAmount: 100, maxAmount: 500000, icon: 'youtube' },
+          { name: 'YouTube 4000 Hours Watch Time [Non-Drop]', description: 'Safe 60+ min video watch time package tailored for YouTube Partner Program eligibility.', pricePerThousand: 980.0, minAmount: 100, maxAmount: 4000, icon: 'youtube' },
+          { name: 'YouTube Subscribers [30D Refill • Real Active]', description: 'Gradual natural-speed subscribers with 30-day refill protection.', pricePerThousand: 340.0, minAmount: 50, maxAmount: 20000, icon: 'youtube' },
+        ],
+      },
+      {
+        name: 'Telegram Growth',
+        icon: 'telegram',
+        sortOrder: 3,
+        services: [
+          { name: 'Telegram Channel Members [Non-Drop • Fast]', description: 'High-retention members for public channels & groups with instant start.', pricePerThousand: 52.0, minAmount: 100, maxAmount: 100000, icon: 'telegram' },
+          { name: 'Telegram Post Views [Last 5 Posts Auto]', description: 'Instant post views with organic curve for active community look.', pricePerThousand: 6.0, minAmount: 50, maxAmount: 500000, icon: 'telegram' },
+          { name: 'Telegram Premium Reactions [Mix Positive]', description: 'Instant positive emoji reactions on latest Telegram channel posts.', pricePerThousand: 18.0, minAmount: 20, maxAmount: 50000, icon: 'telegram' },
+        ],
+      },
+      {
+        name: 'Facebook Marketing',
+        icon: 'facebook',
+        sortOrder: 4,
+        services: [
+          { name: 'Facebook Page Followers + Likes [30D Refill]', description: 'Boosts page authority with non-drop followers and page likes.', pricePerThousand: 64.0, minAmount: 100, maxAmount: 50000, icon: 'facebook' },
+          { name: 'Facebook Reels / Video Views [Instant]', description: 'Fast video & reels views to accelerate monetization & reach.', pricePerThousand: 12.0, minAmount: 100, maxAmount: 500000, icon: 'facebook' },
+          { name: 'Facebook Post Reactions [Like / Love / Care]', description: 'Clean post reactions delivered smoothly within minutes.', pricePerThousand: 22.0, minAmount: 20, maxAmount: 25000, icon: 'facebook' },
+        ],
+      },
+      {
+        name: 'TikTok Viral',
+        icon: 'tiktok',
+        sortOrder: 5,
+        services: [
+          { name: 'TikTok Followers [HQ • 30D Refill]', description: 'Steady high-quality followers for creator & brand accounts.', pricePerThousand: 78.0, minAmount: 50, maxAmount: 50000, icon: 'tiktok' },
+          { name: 'TikTok Video Views [Instant • Ultra Cheap]', description: 'Super fast delivery within seconds after ordering.', pricePerThousand: 3.5, minAmount: 500, maxAmount: 1000000, icon: 'tiktok' },
+          { name: 'TikTok Likes [Fast Delivery]', description: 'Instant video likes for higher For-You-Page engagement ratio.', pricePerThousand: 19.0, minAmount: 50, maxAmount: 100000, icon: 'tiktok' },
+        ],
+      },
+      {
+        name: 'Twitter / X Growth',
+        icon: 'twitter',
+        sortOrder: 6,
+        services: [
+          { name: 'X (Twitter) Followers [HQ • Non-Drop]', description: 'Clean profile followers to build credibility for brands & Web3 projects.', pricePerThousand: 115.0, minAmount: 50, maxAmount: 50000, icon: 'twitter' },
+          { name: 'X (Twitter) Reposts & Likes [Instant]', description: 'Fast likes and reposts to boost trending visibility.', pricePerThousand: 36.0, minAmount: 20, maxAmount: 50000, icon: 'twitter' },
+        ],
+      },
+      {
+        name: 'Spotify & Music',
+        icon: 'spotify',
+        sortOrder: 7,
+        services: [
+          { name: 'Spotify Track Plays [Premium • Royalty Safe]', description: 'High-retention streams from tier-1 & global listeners.', pricePerThousand: 48.0, minAmount: 500, maxAmount: 500000, icon: 'spotify' },
+          { name: 'Spotify Monthly Listeners / Followers', description: 'Grow artist profile credibility and playlist algorithmic signals.', pricePerThousand: 82.0, minAmount: 100, maxAmount: 100000, icon: 'spotify' },
+        ],
+      },
+    ];
+
+    for (const cat of seedData) {
+      const [insertedCat] = await db
+        .insert(categories)
+        .values({
+          name: cat.name,
+          icon: cat.icon,
+          sortOrder: cat.sortOrder,
+          status: 'active',
+        })
+        .returning();
+
+      for (const srv of cat.services) {
+        await db.insert(services).values({
+          categoryId: insertedCat.id,
+          name: srv.name,
+          description: srv.description,
+          pricePerThousand: srv.pricePerThousand,
+          minAmount: srv.minAmount,
+          maxAmount: srv.maxAmount,
+          icon: srv.icon,
+          status: 'active',
+        });
+      }
+    }
+
+    await db
+      .insert(settings)
+      .values({ key: 'catalogSeeded', value: 'true' })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: 'true', updatedAt: new Date() },
+      })
+      .catch(() => {});
+
+    invalidateCatalogCache();
+    console.log('[BOOTSTRAP] Default SMM categories & services catalog seeded successfully.');
+  } catch (error) {
+    console.error('Error seeding default catalog:', error);
+  }
+}
+initDefaultCatalog();
+
 async function getOrderIdOffset(): Promise<number> {
   try {
     const row = await db.select().from(settings).where(eq(settings.key, 'orderIdSkip')).limit(1);
@@ -1826,9 +1985,15 @@ startOrderSyncCron();
 // PUBLIC ENDPOINTS
 // ==========================================
 
-// Get services for landing page & public consumer APIs
+// Get services for landing page & public consumer APIs (with fast memory cache)
 router.get(['/services/public', '/services', '/public/services'], async (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    const now = Date.now();
+    if (cachedPublicServices && now - cachedPublicServicesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedPublicServices);
+    }
+
     const list = await db
       .select({
         id: services.id,
@@ -1846,9 +2011,15 @@ router.get(['/services/public', '/services', '/public/services'], async (req, re
       .innerJoin(categories, eq(services.categoryId, categories.id))
       .where(eq(services.status, 'active'))
       .orderBy(categories.sortOrder, services.id);
+
+    cachedPublicServices = list;
+    cachedPublicServicesTs = now;
     res.json(list);
   } catch (error) {
     console.error('Error fetching public services:', error);
+    if (cachedPublicServices) {
+      return res.json(cachedPublicServices);
+    }
     res.status(500).json({ error: 'Failed to retrieve services.' });
   }
 });
@@ -2198,22 +2369,38 @@ router.get('/user/announcements', requireAuth, async (req: AuthRequest, res) => 
   }
 });
 
-// Get User's Services (categorized)
+// Get User's Services (categorized, with fast memory cache)
 router.get('/user/categories', requireAuth, async (req: AuthRequest, res) => {
   try {
+    res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    const now = Date.now();
+    if (cachedUserCategories && now - cachedUserCategoriesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedUserCategories);
+    }
+
     const activeCategories = await db
       .select()
       .from(categories)
       .where(eq(categories.status, 'active'))
       .orderBy(categories.sortOrder);
+
+    cachedUserCategories = activeCategories;
+    cachedUserCategoriesTs = now;
     res.json(activeCategories);
   } catch (error) {
+    if (cachedUserCategories) return res.json(cachedUserCategories);
     res.status(500).json({ error: 'Failed to retrieve categories.' });
   }
 });
 
 router.get('/user/services', requireAuth, async (req: AuthRequest, res) => {
   try {
+    res.setHeader('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    const now = Date.now();
+    if (cachedUserServices && now - cachedUserServicesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedUserServices);
+    }
+
     const activeServices = await db
       .select({
         id: services.id,
@@ -2229,8 +2416,12 @@ router.get('/user/services', requireAuth, async (req: AuthRequest, res) => {
       .from(services)
       .where(eq(services.status, 'active'))
       .orderBy(services.id);
+
+    cachedUserServices = activeServices;
+    cachedUserServicesTs = now;
     res.json(activeServices);
   } catch (error) {
+    if (cachedUserServices) return res.json(cachedUserServices);
     res.status(500).json({ error: 'Failed to retrieve services.' });
   }
 });
@@ -4157,6 +4348,7 @@ router.post('/admin/services', requireAdmin, async (req: AuthRequest, res) => {
       status: 'active',
     });
 
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to create service.' });
@@ -4176,6 +4368,7 @@ router.post('/admin/categories', requireAdmin, async (req: AuthRequest, res) => 
       icon: icon || null,
     });
 
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to create category.' });
@@ -4198,6 +4391,7 @@ router.put('/admin/categories/:id', requireAdmin, async (req: AuthRequest, res) 
 
     await db.update(categories).set(updateData).where(eq(categories.id, catId));
 
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error('Failed to update category:', error);
@@ -4503,6 +4697,7 @@ router.post('/admin/services/import-bulk', requireAdmin, async (req: AuthRequest
       results.push(insertedSrv);
     }
 
+    invalidateCatalogCache();
     res.json({ success: true, count: results.length });
   } catch (error: any) {
     console.error('Failed bulk-importing provider services:', error);
@@ -4664,6 +4859,7 @@ router.post('/admin/services/seller-sync', requireAdmin, async (req: AuthRequest
 
     await logActivity(req.user?.id || null, 'Seller Sync', `Synced SMM Provider ${provider.name}. Added: ${addedCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`, req.ip);
 
+    invalidateCatalogCache();
     res.json({
       success: true,
       addedCount,
@@ -4828,6 +5024,7 @@ router.put('/admin/services/:id', requireAdmin, async (req: AuthRequest, res) =>
       .where(eq(services.id, srvId));
 
     await logActivity(req.user?.id || null, 'Update Service', `Updated service ID: ${srvId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error('Failed to update service:', error);
@@ -4858,6 +5055,7 @@ router.delete('/admin/services/:id', requireAdmin, async (req: AuthRequest, res)
     await db.delete(services).where(eq(services.id, srvId));
 
     await logActivity(req.user?.id || null, 'Delete Service', `Deleted service ID: ${srvId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error('Failed to delete service:', error);
@@ -4999,6 +5197,7 @@ router.post('/admin/categories/bulk-delete', requireAdmin, async (req: AuthReque
     const result = await safeDeleteCategories(catIds);
 
     await logActivity(req.user?.id || null, 'Bulk Delete Categories', `Bulk deleted ${result.deletedCount} category IDs: ${catIds.join(', ')}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true, count: result.deletedCount });
   } catch (error: any) {
     console.error('Failed to bulk delete categories:', error);
@@ -5020,6 +5219,7 @@ router.delete('/admin/categories/:id', requireAdmin, async (req: AuthRequest, re
     }
 
     await logActivity(req.user?.id || null, 'Delete Category', `Deleted category ID: ${catId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error: any) {
     console.error('Failed to delete category:', error);
@@ -5046,6 +5246,7 @@ router.delete('/admin/clear-catalog', requireAdmin, async (req: AuthRequest, res
     await db.delete(categories);
 
     await logActivity(req.user?.id || null, 'Clear Catalog', 'Purged all categories and services from catalog', req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error('Failed to clear catalog:', error);

@@ -300,3 +300,197 @@ export async function apiFetch<T = any>(endpoint: string, options: RequestInit =
     throw err;
   }
 }
+
+// =========================================================================
+// FAST CLIENT-SIDE STALE-WHILE-REVALIDATE CATALOG CACHE & PREFETCHING
+// =========================================================================
+const CATALOG_CACHE_TTL_MS = 60_000; // 60s client freshness window
+const LS_PUBLIC_SERVICES = 'securesmm_public_services_v1';
+const LS_USER_CATEGORIES = 'securesmm_user_categories_v1';
+const LS_USER_SERVICES = 'securesmm_user_services_v1';
+
+interface CacheEntry<T> {
+  data: T;
+  ts: number;
+}
+
+let memPublicServices: CacheEntry<any[]> | null = null;
+let memUserCategories: CacheEntry<any[]> | null = null;
+let memUserServices: CacheEntry<any[]> | null = null;
+
+let inflightPublicServices: Promise<any[]> | null = null;
+let inflightUserCategories: Promise<any[]> | null = null;
+let inflightUserServices: Promise<any[]> | null = null;
+
+function readStorageCache<T>(key: string): CacheEntry<T> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.data) && typeof parsed.ts === 'number') {
+      return parsed as CacheEntry<T>;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function writeStorageCache<T>(key: string, data: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }));
+  } catch (_) {}
+}
+
+export function getCachedPublicServices(): any[] {
+  if (memPublicServices?.data) return memPublicServices.data;
+  const stored = readStorageCache<any[]>(LS_PUBLIC_SERVICES);
+  if (stored?.data) {
+    memPublicServices = stored;
+    return stored.data;
+  }
+  return [];
+}
+
+export async function fetchPublicServices(forceRefresh = false): Promise<any[]> {
+  const now = Date.now();
+  if (!forceRefresh && memPublicServices && now - memPublicServices.ts < CATALOG_CACHE_TTL_MS && memPublicServices.data.length > 0) {
+    return memPublicServices.data;
+  }
+  if (!forceRefresh && !memPublicServices) {
+    const stored = readStorageCache<any[]>(LS_PUBLIC_SERVICES);
+    if (stored && now - stored.ts < CATALOG_CACHE_TTL_MS && stored.data.length > 0) {
+      memPublicServices = stored;
+      return stored.data;
+    }
+  }
+
+  if (inflightPublicServices) return inflightPublicServices;
+
+  inflightPublicServices = (async () => {
+    try {
+      const data = await apiFetch<any[]>('/api/services/public');
+      if (Array.isArray(data)) {
+        memPublicServices = { data, ts: Date.now() };
+        writeStorageCache(LS_PUBLIC_SERVICES, data);
+        return data;
+      }
+      return getCachedPublicServices();
+    } catch (err) {
+      console.error('Failed to fetch public services:', err);
+      return getCachedPublicServices();
+    } finally {
+      inflightPublicServices = null;
+    }
+  })();
+
+  return inflightPublicServices;
+}
+
+export function getCachedUserCategories(): any[] {
+  if (memUserCategories?.data) return memUserCategories.data;
+  const stored = readStorageCache<any[]>(LS_USER_CATEGORIES);
+  if (stored?.data) {
+    memUserCategories = stored;
+    return stored.data;
+  }
+  return [];
+}
+
+export async function fetchUserCategories(token: string, forceRefresh = false): Promise<any[]> {
+  const now = Date.now();
+  if (!forceRefresh && memUserCategories && now - memUserCategories.ts < CATALOG_CACHE_TTL_MS && memUserCategories.data.length > 0) {
+    return memUserCategories.data;
+  }
+  if (!forceRefresh && !memUserCategories) {
+    const stored = readStorageCache<any[]>(LS_USER_CATEGORIES);
+    if (stored && now - stored.ts < CATALOG_CACHE_TTL_MS && stored.data.length > 0) {
+      memUserCategories = stored;
+      return stored.data;
+    }
+  }
+
+  if (inflightUserCategories) return inflightUserCategories;
+
+  inflightUserCategories = (async () => {
+    try {
+      const data = await apiFetch<any[]>('/api/user/categories', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (Array.isArray(data)) {
+        memUserCategories = { data, ts: Date.now() };
+        writeStorageCache(LS_USER_CATEGORIES, data);
+        return data;
+      }
+      return getCachedUserCategories();
+    } catch (err) {
+      console.error('Failed to fetch user categories:', err);
+      return getCachedUserCategories();
+    } finally {
+      inflightUserCategories = null;
+    }
+  })();
+
+  return inflightUserCategories;
+}
+
+export function getCachedUserServices(): any[] {
+  if (memUserServices?.data) return memUserServices.data;
+  const stored = readStorageCache<any[]>(LS_USER_SERVICES);
+  if (stored?.data) {
+    memUserServices = stored;
+    return stored.data;
+  }
+  return [];
+}
+
+export async function fetchUserServices(token: string, forceRefresh = false): Promise<any[]> {
+  const now = Date.now();
+  if (!forceRefresh && memUserServices && now - memUserServices.ts < CATALOG_CACHE_TTL_MS && memUserServices.data.length > 0) {
+    return memUserServices.data;
+  }
+  if (!forceRefresh && !memUserServices) {
+    const stored = readStorageCache<any[]>(LS_USER_SERVICES);
+    if (stored && now - stored.ts < CATALOG_CACHE_TTL_MS && stored.data.length > 0) {
+      memUserServices = stored;
+      return stored.data;
+    }
+  }
+
+  if (inflightUserServices) return inflightUserServices;
+
+  inflightUserServices = (async () => {
+    try {
+      const data = await apiFetch<any[]>('/api/user/services', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (Array.isArray(data)) {
+        memUserServices = { data, ts: Date.now() };
+        writeStorageCache(LS_USER_SERVICES, data);
+        return data;
+      }
+      return getCachedUserServices();
+    } catch (err) {
+      console.error('Failed to fetch user services:', err);
+      return getCachedUserServices();
+    } finally {
+      inflightUserServices = null;
+    }
+  })();
+
+  return inflightUserServices;
+}
+
+export function invalidateClientCatalogCache(): void {
+  memPublicServices = null;
+  memUserCategories = null;
+  memUserServices = null;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(LS_PUBLIC_SERVICES);
+      localStorage.removeItem(LS_USER_CATEGORIES);
+      localStorage.removeItem(LS_USER_SERVICES);
+    } catch (_) {}
+  }
+}
+

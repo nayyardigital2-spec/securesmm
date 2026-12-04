@@ -626,7 +626,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`,
   return (
     <>
       {/* Floating Bottom-Right Launcher Bubble */}
-      <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40">
+      <div className="fixed bottom-24 right-3 md:bottom-6 md:right-6 z-30">
         <AnimatePresence>
           {isOpen && (
             <motion.div
@@ -634,10 +634,10 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`,
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.85, y: 30 }}
               transition={{ duration: 0.2 }}
-              className={`fixed ${
+              className={`fixed z-50 ${
                 isExpanded
-                  ? 'inset-4 sm:inset-10 z-50'
-                  : 'bottom-20 right-4 sm:right-6 w-[94vw] sm:w-[420px] h-[600px] max-h-[88vh]'
+                  ? 'inset-3 sm:inset-8'
+                  : 'inset-x-3 bottom-24 sm:inset-auto sm:bottom-20 sm:right-6 sm:w-[420px] h-[68dvh] sm:h-[600px] max-h-[calc(100dvh-7.5rem)]'
               }`}
             >
               {chatContent}
@@ -654,7 +654,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`,
               onClick={() => setIsOpen(true)}
               aria-label="Open SecureSMM AI Assistant"
               title="SecureSMM AI Assistant"
-              className="group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-rose-50 dark:bg-rose-950/40 p-0.5 shadow-2xl shadow-red-500/30 hover:shadow-red-500/50 transition-all flex items-center justify-center cursor-pointer border-2 border-white/80 dark:border-white/30 hover:border-red-400 select-none focus:outline-none"
+              className="group relative w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-rose-50 dark:bg-rose-950/40 p-0.5 shadow-2xl shadow-red-500/30 hover:shadow-red-500/50 transition-all flex items-center justify-center cursor-pointer border-2 border-white/80 dark:border-white/30 hover:border-red-400 select-none focus:outline-none"
             >
               {/* Soft ambient pulse glow behind avatar */}
               <div className="absolute inset-0 rounded-full bg-rose-400/20 animate-ping pointer-events-none" />
