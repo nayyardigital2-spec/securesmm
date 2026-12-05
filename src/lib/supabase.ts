@@ -3,11 +3,14 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 // Supabase configuration with defaults from project credentials
 export const SUPABASE_URL =
   ((import.meta as any)?.env?.VITE_SUPABASE_URL as string) ||
-  'https://pchkjgylstqphewaybjm.supabase.co';
+  'https://gqcmbyzjblqwqiuufaxw.supabase.co';
+
+export const SUPABASE_PROJECT_ID =
+  SUPABASE_URL.replace(/^https?:\/\//i, '').split('.')[0] || 'gqcmbyzjblqwqiuufaxw';
 
 export const SUPABASE_ANON_KEY =
   ((import.meta as any)?.env?.VITE_SUPABASE_ANON_KEY as string) ||
-  'sb_publishable_pjgglUdv_o92y9pY5ar7nQ__eyou9GY';
+  'sb_publishable_LggRoQijIxNMypqqxXtgpw_Qx82zJtE';
 
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {

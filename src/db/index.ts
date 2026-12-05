@@ -25,15 +25,6 @@ export function normalizeDatabaseUrl(raw?: string): string | undefined {
     }
   }
 
-  // 3. Supabase IPv4 compatibility:
-  if (url.includes('db.pchkjgylstqphewaybjm.supabase.co')) {
-    url = url
-      .replace('postgresql://postgres:', 'postgresql://postgres.pchkjgylstqphewaybjm:')
-      .replace('postgres://postgres:', 'postgres://postgres.pchkjgylstqphewaybjm:')
-      .replace('db.pchkjgylstqphewaybjm.supabase.co:5432', 'aws-0-ap-northeast-2.pooler.supabase.com:6543')
-      .replace('db.pchkjgylstqphewaybjm.supabase.co', 'aws-0-ap-northeast-2.pooler.supabase.com:6543');
-  }
-
   return url;
 }
 

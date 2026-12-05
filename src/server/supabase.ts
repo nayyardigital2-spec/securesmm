@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://pchkjgylstqphewaybjm.supabase.co';
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || 'sb_publishable_pjgglUdv_o92y9pY5ar7nQ__eyou9GY';
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://gqcmbyzjblqwqiuufaxw.supabase.co';
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || 'sb_publishable_LggRoQijIxNMypqqxXtgpw_Qx82zJtE';
 
 let supabaseServerClient: SupabaseClient | null = null;
 

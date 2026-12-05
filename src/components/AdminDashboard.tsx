@@ -73,6 +73,7 @@ import { AnimatedLogo } from './AnimatedLogo.tsx';
 import { PRESET_ICONS, getCategoryIcon } from '../lib/icons.tsx';
 import { BharatPePaymentsLedger } from './BharatPePaymentsLedger.tsx';
 import { fetchPublicSettings, invalidateClientCatalogCache } from '../lib/api.ts';
+import { SUPABASE_PROJECT_ID } from '../lib/supabase.ts';
 
 interface AdminDashboardProps {
   token: string;
@@ -4703,7 +4704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                     </div>
                     <div className="text-[11px] text-indigo-300 font-mono">
-                      Project: pchkjgylstqphewaybjm &bull; Table: <span className="text-emerald-400 font-bold">appointments</span>
+                      Project: {SUPABASE_PROJECT_ID} &bull; Table: <span className="text-emerald-400 font-bold">appointments</span>
                     </div>
                   </div>
                 </div>
