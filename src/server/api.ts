@@ -1042,7 +1042,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   websiteName: 'SecureSMM',
   defaultLanguage: 'English',
   homepageYoutubeId: '',
-  addFundPageContent: '<div class="space-y-4"><p class="text-gray-300">You can add funds via All UPI, PhonePe QR 1, PhonePe Bonus QR 2, Binance Pay, or Crypto.</p></div>',
+  addFundPageContent: '<div class="space-y-4"><p class="text-gray-300">Enter your deposit amount to generate a dynamic BharatPe UPI QR code, then submit the 12-digit UTR below for instant credit.</p></div>',
   orderIdSkip: '0',
   seoKeywords: 'securesmm, secure smm, securesmm.in, secure smm panel, trusted smm panel india, safe smm provider, cheapest smm reseller panel, non drop instagram followers, genuine youtube watch time panel, telegram channel members panel',
   seoDescription: "SecureSMM is India's #1 most secure & trusted main SMM provider. Safe, non-drop Instagram followers, YouTube watch time, Telegram members & Facebook growth with encrypted UPI/QR payments and instant delivery.",
@@ -1052,15 +1052,15 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   whatsappNumber: '8795005604',
   activeTheme: 'default',
 
-  // 1. All UPI Payments (BharatPe / Multi-UPI Default)
-  allUpiStatus: 'enabled',
+  // 1. All UPI Payments (Disabled — BharatPe Only Mode)
+  allUpiStatus: 'disabled',
   allUpiTitle: 'All UPI Payments',
   allUpiVpa: 'BHARATPE2H0D0Q1Y4T29351@unitype',
   allUpiMerchantName: 'PRIYA',
   allUpiQrUrl: '',
   allUpiInstructions: 'Scan with PhonePe, Google Pay, Paytm, BharatPe, or any UPI app to complete payment.',
 
-  // BharatPe Merchant Configuration
+  // BharatPe Merchant Configuration (EXCLUSIVE ACTIVE GATEWAY)
   bharatpeMerchantId: process.env.BHARATPE_MERCHANT_ID || '64225077',
   bharatpeToken: process.env.BHARATPE_TOKEN || '87bc04ed970a476cb113dd7dd6108bc0',
   bharatpePhone: '8795005604',
@@ -1070,7 +1070,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   bharatpeQrUrl: '',
 
   // 2. PhonePe Only (QR 1)
-  phonepeStatus: 'enabled',
+  phonepeStatus: 'disabled',
   phonepeTitle: 'PhonePe Only',
   phonepeVpa: '8795005604@ybl',
   phonepeMerchantName: 'SecureSMM PhonePe',
@@ -1078,7 +1078,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   phonepeInstructions: 'Scan using PhonePe App for fast settlement.',
 
   // 3. PhonePe Only (QR 2 - Bonus QR)
-  phonepeBonusStatus: 'enabled',
+  phonepeBonusStatus: 'disabled',
   phonepeBonusTitle: 'PhonePe Only (QR 2)',
   phonepeBonusVpa: '8795005604@ibl',
   phonepeBonusMerchantName: 'SecureSMM PhonePe QR 2',
@@ -1088,7 +1088,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   phonepeBonusInstructions: 'Scan with PhonePe. Automatically receive a 2% bonus on deposits of ₹1,000 or more.',
 
   // 4. Binance Pay (USDT / Crypto)
-  binanceStatus: 'enabled',
+  binanceStatus: 'disabled',
   binanceTitle: 'Binance Pay',
   binancePayId: '912837465',
   binanceMerchantName: 'SecureSMM Binance',
@@ -1097,7 +1097,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   binanceInstructions: 'Pay via Binance Pay App to ID: 912837465 or scan the Binance QR code.',
 
   // 5. Heleket (Crypto - TRC20 / TRX / BTC)
-  cryptoStatus: 'enabled',
+  cryptoStatus: 'disabled',
   cryptoTitle: 'Heleket (Crypto)',
   cryptoWalletAddress: 'TX9b57K8wX9q1mN4P2rS8tUvWxYzAbCdEf',
   cryptoNetwork: 'USDT (TRC20) / TRX',
@@ -1107,16 +1107,16 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   heleketMerchantId: '',
   heleketApiKey: '',
 
-  // 6. Paytm Direct (Optional Method)
-  paytmStatus: 'enabled',
+  // 6. Paytm Direct (Disabled)
+  paytmStatus: 'disabled',
   paytmTitle: 'Paytm Only',
   paytmVpa: '8795005604@paytm',
   paytmMerchantName: 'SecureSMM Paytm',
   paytmQrUrl: '',
   paytmInstructions: 'Scan with Paytm App.',
 
-  // 7. Google Pay Direct (Optional Method)
-  gpayStatus: 'enabled',
+  // 7. Google Pay Direct (Disabled)
+  gpayStatus: 'disabled',
   gpayTitle: 'Google Pay',
   gpayVpa: '8795005604@okaxis',
   gpayMerchantName: 'SecureSMM Google Pay',
@@ -1127,21 +1127,21 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   utrAutoCreditStatus: 'enabled',
   minDeposit: '10',
   maxDeposit: '50000',
-  bharatpeInstructions: 'Scan with PhonePe, Google Pay, Paytm, BHIM, or any UPI app and submit your 12-digit UTR for instant wallet credit.',
+  bharatpeInstructions: 'Enter amount (min ₹10) to generate BharatPe QR. Scan with any UPI app and submit your 12-digit UTR below.',
   bankTransferInstructions: '',
 
   // Global Gateways
-  stripeStatus: 'enabled',
-  paypalStatus: 'enabled',
-  usdManualStatus: 'enabled',
+  stripeStatus: 'disabled',
+  paypalStatus: 'disabled',
+  usdManualStatus: 'disabled',
   stripePublishableKey: '',
   stripeSecretKey: '',
   paypalClientId: '',
   paypalSecretKey: '',
-  razorpayStatus: 'enabled',
-  upiStatus: 'enabled',
-  inrStripeStatus: 'enabled',
-  inrManualStatus: 'enabled',
+  razorpayStatus: 'disabled',
+  upiStatus: 'disabled',
+  inrStripeStatus: 'disabled',
+  inrManualStatus: 'disabled',
   upiDirectVpa: 'admin@upi',
   upiDirectMerchantName: 'SMM QR Business',
   upiDirectQrUrl: 'https://assets.gpay.com/images/default_upi_qr.png',
@@ -1218,6 +1218,37 @@ async function initBharatpeSettings() {
       } else {
         await db.insert(settings).values({ key, value });
       }
+    }
+
+    // One-time enforcement: set BharatPe UPI as the only active payment method
+    const marker = await db.select().from(settings).where(eq(settings.key, 'bharatpeOnlyEnforced')).limit(1);
+    if (marker.length === 0) {
+      const disableKeys = [
+        'allUpiStatus',
+        'phonepeStatus',
+        'phonepeBonusStatus',
+        'binanceStatus',
+        'cryptoStatus',
+        'paytmStatus',
+        'gpayStatus',
+        'stripeStatus',
+        'paypalStatus',
+        'usdManualStatus',
+        'razorpayStatus',
+        'upiStatus',
+        'inrStripeStatus',
+        'inrManualStatus',
+      ];
+      for (const dKey of disableKeys) {
+        const row = await db.select().from(settings).where(eq(settings.key, dKey)).limit(1);
+        if (row.length > 0) {
+          await db.update(settings).set({ value: 'disabled', updatedAt: new Date() }).where(eq(settings.key, dKey));
+        } else {
+          await db.insert(settings).values({ key: dKey, value: 'disabled' });
+        }
+      }
+      await db.update(settings).set({ value: 'linked', updatedAt: new Date() }).where(eq(settings.key, 'bharatpeStatus'));
+      await db.insert(settings).values({ key: 'bharatpeOnlyEnforced', value: '1' });
     }
     cachedSettingsMap = null;
   } catch (error) {
@@ -3726,6 +3757,107 @@ router.patch('/admin/payments/:id/status', requireAdmin, async (req: AuthRequest
   } catch (error) {
     console.error('Failed to update payment status:', error);
     res.status(500).json({ error: 'Failed to update payment status.' });
+  }
+});
+
+// Admin: Edit BharatPe UTR / Payment Record Details (UTR, Amount, Status, Payment Method)
+router.patch('/admin/payments/:id', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const paymentId = parseInt(req.params.id);
+    if (isNaN(paymentId)) return res.status(400).json({ error: 'Invalid payment ID' });
+
+    const existingRows = await db.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+    if (existingRows.length === 0) return res.status(404).json({ error: 'Payment record not found' });
+
+    const targetPayment = existingRows[0];
+    const { transactionId, amount, status, paymentMethod } = req.body;
+
+    // Validate & clean UTR / transactionId if provided
+    let nextTransactionId = targetPayment.transactionId || '';
+    if (transactionId !== undefined) {
+      const cleaned = String(transactionId).trim();
+      if (cleaned.length < 4 || cleaned.length > 96) {
+        return res.status(400).json({ error: 'UTR / Transaction ID must be between 4 and 96 characters.' });
+      }
+      if (cleaned !== targetPayment.transactionId) {
+        const dup = await db
+          .select()
+          .from(payments)
+          .where(and(eq(payments.transactionId, cleaned), ne(payments.id, paymentId)))
+          .limit(1);
+        if (dup.length > 0) {
+          return res.status(400).json({ error: 'Another payment record already uses this UTR / Transaction ID.' });
+        }
+      }
+      nextTransactionId = cleaned;
+    }
+
+    // Validate amount if provided
+    let nextAmount = Number(targetPayment.amount) || 0;
+    if (amount !== undefined) {
+      const parsedAmt = parseFloat(amount);
+      if (isNaN(parsedAmt) || parsedAmt < 0) {
+        return res.status(400).json({ error: 'Invalid payment amount.' });
+      }
+      nextAmount = Number(parsedAmt.toFixed(2));
+    }
+
+    // Validate status if provided
+    let nextStatus = (targetPayment.status || 'pending').toLowerCase();
+    if (status !== undefined) {
+      const validStatuses = ['pending', 'completed', 'success', 'failed', 'cancelled'];
+      if (!validStatuses.includes(String(status).toLowerCase())) {
+        return res.status(400).json({ error: 'Invalid status. Must be pending, completed, failed, or cancelled.' });
+      }
+      nextStatus = String(status).toLowerCase() === 'success' ? 'completed' : String(status).toLowerCase();
+    }
+
+    const nextMethod = paymentMethod !== undefined && String(paymentMethod).trim()
+      ? String(paymentMethod).trim()
+      : targetPayment.paymentMethod || 'BharatPe UPI QR';
+
+    // Adjust user balance accurately if credited state/amount changes (non-Refund records)
+    const prevStatus = (targetPayment.status || 'pending').toLowerCase();
+    const prevAmount = Number(targetPayment.amount) || 0;
+    const oldCredited = prevStatus === 'completed' && targetPayment.paymentMethod !== 'Refund' ? prevAmount : 0;
+    const newCredited = nextStatus === 'completed' && nextMethod !== 'Refund' ? nextAmount : 0;
+    const balanceDelta = Number((newCredited - oldCredited).toFixed(2));
+
+    if (balanceDelta !== 0) {
+      const u = await db.select().from(users).where(eq(users.id, targetPayment.userId)).limit(1);
+      if (u.length > 0) {
+        const newBal = Math.max(0, Number(((u[0].balance || 0) + balanceDelta).toFixed(2)));
+        await db.update(users).set({ balance: newBal }).where(eq(users.id, targetPayment.userId));
+        await syncUserBalanceToSupabase(targetPayment.userId, newBal);
+      }
+    }
+
+    const [updated] = await db
+      .update(payments)
+      .set({
+        transactionId: nextTransactionId,
+        amount: nextAmount,
+        status: nextStatus,
+        paymentMethod: nextMethod,
+      })
+      .where(eq(payments.id, paymentId))
+      .returning();
+
+    await logActivity(
+      req.user?.id || null,
+      'Edit BharatPe UTR / Payment',
+      `Edited payment #${paymentId}: UTR "${targetPayment.transactionId}" -> "${nextTransactionId}", ₹${prevAmount} -> ₹${nextAmount}, status ${prevStatus} -> ${nextStatus}`,
+      req.ip
+    );
+
+    res.json({
+      success: true,
+      payment: updated,
+      message: `Payment #${paymentId} updated successfully.${balanceDelta !== 0 ? ` Wallet adjusted by ${balanceDelta > 0 ? '+' : ''}₹${balanceDelta.toFixed(2)}.` : ''}`,
+    });
+  } catch (error) {
+    console.error('Failed to edit payment record:', error);
+    res.status(500).json({ error: 'Failed to update payment record.' });
   }
 });
 

@@ -534,7 +534,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     privacyPolicy: '',
     faqContent: '',
     // Per-Method QR Settings
-    allUpiStatus: 'enabled',
+    allUpiStatus: 'disabled',
     allUpiTitle: 'All UPI Payments',
     allUpiVpa: 'BHARATPE2H0D0Q1Y4T29351@unitype',
     allUpiMerchantName: 'PRIYA',
@@ -547,7 +547,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     phonepeQrUrl: '',
     phonepeInstructions: 'Scan using PhonePe App for fast settlement.',
 
-    phonepeBonusStatus: 'enabled',
+    phonepeBonusStatus: 'disabled',
     phonepeBonusTitle: 'PhonePe Only (QR 2)',
     phonepeBonusVpa: '8795005604@ibl',
     phonepeBonusMerchantName: 'SecureSMM PhonePe QR 2',
@@ -556,7 +556,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     phonepeBonusMinAmount: '1000',
     phonepeBonusInstructions: 'Scan with PhonePe. Automatically receive a 2% bonus on deposits of ₹1,000 or more.',
 
-    binanceStatus: 'enabled',
+    binanceStatus: 'disabled',
     binanceTitle: 'Binance Pay',
     binancePayId: '912837465',
     binanceMerchantName: 'SecureSMM Binance',
@@ -564,7 +564,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     binanceCurrency: 'USDT',
     binanceInstructions: 'Pay via Binance Pay App to ID: 912837465 or scan the Binance QR code.',
 
-    cryptoStatus: 'enabled',
+    cryptoStatus: 'disabled',
     cryptoTitle: 'Heleket (Crypto)',
     cryptoWalletAddress: 'TX9b57K8wX9q1mN4P2rS8tUvWxYzAbCdEf',
     cryptoNetwork: 'USDT (TRC20) / TRX',
@@ -574,14 +574,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     heleketMerchantId: '',
     heleketApiKey: '',
 
-    paytmStatus: 'enabled',
+    paytmStatus: 'disabled',
     paytmTitle: 'Paytm Only',
     paytmVpa: '8795005604@paytm',
     paytmMerchantName: 'SecureSMM Paytm',
     paytmQrUrl: '',
     paytmInstructions: 'Scan with Paytm App.',
 
-    gpayStatus: 'enabled',
+    gpayStatus: 'disabled',
     gpayTitle: 'Google Pay',
     gpayVpa: '8795005604@okaxis',
     gpayMerchantName: 'SecureSMM Google Pay',
@@ -591,7 +591,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     utrAutoCreditStatus: 'enabled',
     minDeposit: '10',
     maxDeposit: '50000',
-    bharatpeInstructions: 'Scan with PhonePe, Google Pay, Paytm, BHIM, or any UPI app and submit your 12-digit UTR for instant wallet credit.',
+    bharatpeInstructions: 'Enter amount (min ₹10) to generate BharatPe QR. Scan with any UPI app and submit your 12-digit UTR below.',
     bankTransferInstructions: '',
     bharatpeQrUrl: '',
 
@@ -601,18 +601,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     bharatpeMerchantName: 'PRIYA',
     bharatpeVpa: 'BHARATPE2H0D0Q1Y4T29351@unitype',
     bharatpeStatus: 'linked',
-    stripeStatus: 'enabled',
-    paypalStatus: 'enabled',
-    usdManualStatus: 'enabled',
+    stripeStatus: 'disabled',
+    paypalStatus: 'disabled',
+    usdManualStatus: 'disabled',
     stripePublishableKey: '',
     stripeSecretKey: '',
     paypalClientId: '',
     paypalSecretKey: '',
-    phonepeStatus: 'enabled',
-    razorpayStatus: 'enabled',
-    upiStatus: 'enabled',
-    inrStripeStatus: 'enabled',
-    inrManualStatus: 'enabled',
+    phonepeStatus: 'disabled',
+    razorpayStatus: 'disabled',
+    upiStatus: 'disabled',
+    inrStripeStatus: 'disabled',
+    inrManualStatus: 'disabled',
     upiDirectVpa: 'admin@upi',
     upiDirectMerchantName: 'SMM QR Business',
     upiDirectQrUrl: 'https://assets.gpay.com/images/default_upi_qr.png',
@@ -7006,6 +7006,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                               >
                                 <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
                                 <span>Link via Phone OTP</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('payments')}
+                                className="px-3.5 py-2 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Manage / Edit UTRs</span>
                               </button>
                               <button
                                 type="button"

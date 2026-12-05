@@ -26,7 +26,9 @@ import {
   ExternalLink,
   Sparkles,
   Lock,
-  Eye
+  Eye,
+  Pencil,
+  X
 } from 'lucide-react';
 
 interface BharatPePaymentsLedgerProps {
@@ -54,17 +56,27 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
   const [copiedUtr, setCopiedUtr] = useState<string>('');
   const [removingToday, setRemovingToday] = useState(false);
 
+  // Edit UTR / Payment Modal State
+  const [editingPayment, setEditingPayment] = useState<any | null>(null);
+  const [editForm, setEditForm] = useState({
+    transactionId: '',
+    amount: '',
+    status: 'completed',
+    paymentMethod: 'BharatPe UPI QR',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+
   // BharatPe QR & Gateway Configuration State
   const [showQrConfig, setShowQrConfig] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [testAmount, setTestAmount] = useState('100');
   const [qrSettings, setQrSettings] = useState({
     bharatpeVpa: 'BHARATPE2H0D0Q1Y4T29351@unitype',
-    bharatpeMerchantName: 'SecureSMM',
+    bharatpeMerchantName: 'PRIYA',
     bharatpeQrUrl: '',
     bharatpeMerchantId: '64225077',
     bharatpeToken: '',
-    bharatpeStatus: 'enabled',
+    bharatpeStatus: 'linked',
     minDeposit: '10',
     bharatpeInstructions: 'Enter amount (min ₹10) to generate dynamic BharatPe QR. Scan with any UPI app and enter 12-digit UTR below.'
   });
@@ -80,12 +92,12 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
         const data = await res.json();
         setQrSettings(prev => ({
           ...prev,
-          bharatpeVpa: data.bharatpeVpa || data.allUpiVpa || prev.bharatpeVpa,
-          bharatpeMerchantName: data.bharatpeMerchantName || data.allUpiMerchantName || prev.bharatpeMerchantName,
-          bharatpeQrUrl: data.bharatpeQrUrl || data.allUpiQrUrl || '',
+          bharatpeVpa: data.bharatpeVpa || prev.bharatpeVpa,
+          bharatpeMerchantName: data.bharatpeMerchantName || prev.bharatpeMerchantName,
+          bharatpeQrUrl: data.bharatpeQrUrl || '',
           bharatpeMerchantId: data.bharatpeMerchantId || prev.bharatpeMerchantId,
           bharatpeToken: data.bharatpeToken || '',
-          bharatpeStatus: data.bharatpeStatus || 'enabled',
+          bharatpeStatus: data.bharatpeStatus === 'unlinked' ? 'unlinked' : 'linked',
           minDeposit: data.minDeposit || prev.minDeposit,
           bharatpeInstructions: data.bharatpeInstructions || prev.bharatpeInstructions
         }));
@@ -113,10 +125,6 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
           bharatpeStatus: qrSettings.bharatpeStatus,
           minDeposit: qrSettings.minDeposit,
           bharatpeInstructions: qrSettings.bharatpeInstructions,
-          allUpiVpa: qrSettings.bharatpeVpa,
-          allUpiMerchantName: qrSettings.bharatpeMerchantName,
-          allUpiQrUrl: qrSettings.bharatpeQrUrl,
-          allUpiStatus: qrSettings.bharatpeStatus,
         }),
       });
       if (res.ok) {
@@ -213,6 +221,76 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
       showError('Network error updating payment status');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleOpenEditPayment = (p: any) => {
+    const normStatus = (p.status || 'pending').toLowerCase() === 'success' ? 'completed' : (p.status || 'pending').toLowerCase();
+    setEditingPayment(p);
+    setEditForm({
+      transactionId: p.transactionId || '',
+      amount: String(p.amount ?? ''),
+      status: normStatus,
+      paymentMethod: p.paymentMethod || 'BharatPe UPI QR',
+    });
+  };
+
+  const handleSaveEditPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPayment) return;
+
+    const cleanTxn = editForm.transactionId.trim();
+    if (cleanTxn.length < 4) {
+      showError('Please enter a valid UTR / Transaction ID (minimum 4 characters).');
+      return;
+    }
+
+    const parsedAmt = parseFloat(editForm.amount);
+    if (isNaN(parsedAmt) || parsedAmt < 0) {
+      showError('Please enter a valid non-negative amount.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/admin/payments/${editingPayment.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          transactionId: cleanTxn,
+          amount: parsedAmt,
+          status: editForm.status,
+          paymentMethod: editForm.paymentMethod.trim() || 'BharatPe UPI QR',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showSuccess(data.message || `Payment #${editingPayment.id} UTR updated successfully!`);
+        setPayments(prev =>
+          prev.map(item =>
+            item.id === editingPayment.id
+              ? {
+                  ...item,
+                  transactionId: data.payment?.transactionId ?? cleanTxn,
+                  amount: data.payment?.amount ?? parsedAmt,
+                  status: data.payment?.status ?? editForm.status,
+                  paymentMethod: data.payment?.paymentMethod ?? editForm.paymentMethod,
+                }
+              : item
+          )
+        );
+        setEditingPayment(null);
+        if (onRefreshStats) onRefreshStats();
+      } else {
+        showError(data.error || 'Failed to update BharatPe UTR.');
+      }
+    } catch {
+      showError('Network error while saving BharatPe UTR.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -402,11 +480,11 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
                     BharatPe QR & UPI Gateway Configuration
                   </h3>
                   <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase ${
-                    qrSettings.bharatpeStatus === 'enabled'
+                    qrSettings.bharatpeStatus === 'linked'
                       ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                       : 'bg-red-500/10 text-red-400 border border-red-500/20'
                   }`}>
-                    {qrSettings.bharatpeStatus === 'enabled' ? 'Active' : 'Disabled'}
+                    {qrSettings.bharatpeStatus === 'linked' ? 'Active' : 'Disabled'}
                   </span>
                 </div>
                 <p className={`text-xs ${adminTheme === 'light' ? 'text-gray-500' : 'text-gray-400'} mt-0.5`}>
@@ -420,15 +498,15 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
                 type="button"
                 onClick={() => setQrSettings(prev => ({
                   ...prev,
-                  bharatpeStatus: prev.bharatpeStatus === 'enabled' ? 'disabled' : 'enabled'
+                  bharatpeStatus: prev.bharatpeStatus === 'linked' ? 'unlinked' : 'linked'
                 }))}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  qrSettings.bharatpeStatus === 'enabled'
+                  qrSettings.bharatpeStatus === 'linked'
                     ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                     : 'bg-white/10 hover:bg-white/20 text-gray-300'
                 }`}
               >
-                {qrSettings.bharatpeStatus === 'enabled' ? '✓ Gateway Active' : 'Gateway Disabled (Click to Enable)'}
+                {qrSettings.bharatpeStatus === 'linked' ? '✓ Gateway Active' : 'Gateway Disabled (Click to Enable)'}
               </button>
 
               <button
@@ -930,16 +1008,27 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
                         )}
                       </td>
 
-                      {/* Actions */}
+                      {/* Actions: Edit UTR + Delete */}
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePayment(p.id)}
-                          className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                          title="Delete payment record"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="inline-flex items-center justify-end space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditPayment(p)}
+                            className="px-2.5 py-1.5 rounded-lg bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 border border-teal-500/20 text-[11px] font-bold inline-flex items-center space-x-1 transition-colors cursor-pointer"
+                            title="Edit BharatPe UTR / Amount / Status"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit UTR</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePayment(p.id)}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            title="Delete payment record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -955,6 +1044,135 @@ export const BharatPePaymentsLedger: React.FC<BharatPePaymentsLedgerProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Edit BharatPe UTR / Payment Modal */}
+      {editingPayment && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`${cardBg} w-full max-w-md rounded-2xl border border-teal-500/30 shadow-2xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200`}>
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className={`text-base font-black ${adminTheme === 'light' ? 'text-gray-900' : 'text-white'}`}>
+                  Edit BharatPe UTR #{editingPayment.id}
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  {editingPayment.userName || 'Customer'} ({editingPayment.userEmail || `User #${editingPayment.userId}`})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPayment(null)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditPayment} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                    BharatPe UTR / Reference Number
+                  </label>
+                  <span className="text-[10px] font-mono text-teal-400">
+                    {editForm.transactionId.trim().length} chars
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={editForm.transactionId}
+                  onChange={e => setEditForm({ ...editForm, transactionId: e.target.value })}
+                  placeholder="Enter 12-digit UTR number"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-mono font-bold focus:outline-none focus:border-teal-500 ${
+                    adminTheme === 'light'
+                      ? 'bg-white border-gray-300 text-gray-900'
+                      : 'bg-[#0f1216] border-white/15 text-white'
+                  }`}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                    Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={editForm.amount}
+                    onChange={e => setEditForm({ ...editForm, amount: e.target.value })}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold tabular-nums focus:outline-none focus:border-teal-500 ${
+                      adminTheme === 'light'
+                        ? 'bg-white border-gray-300 text-gray-900'
+                        : 'bg-[#0f1216] border-white/15 text-white'
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                    Status
+                  </label>
+                  <select
+                    value={editForm.status}
+                    onChange={e => setEditForm({ ...editForm, status: e.target.value })}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs font-bold focus:outline-none focus:border-teal-500 ${
+                      adminTheme === 'light'
+                        ? 'bg-white border-gray-300 text-gray-900'
+                        : 'bg-[#0f1216] border-white/15 text-white'
+                    }`}
+                  >
+                    <option value="completed">Success (Credited)</option>
+                    <option value="pending">Pending</option>
+                    <option value="failed">Failed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                  Payment Method Label
+                </label>
+                <input
+                  type="text"
+                  value={editForm.paymentMethod}
+                  onChange={e => setEditForm({ ...editForm, paymentMethod: e.target.value })}
+                  className={`w-full px-3.5 py-2 rounded-xl border text-xs focus:outline-none focus:border-teal-500 ${
+                    adminTheme === 'light'
+                      ? 'bg-white border-gray-300 text-gray-900'
+                      : 'bg-[#0f1216] border-white/15 text-white'
+                  }`}
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/20 text-[11px] text-teal-300 leading-relaxed">
+                Note: Updating the amount or changing status to/from Success automatically adjusts the user&apos;s wallet balance.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPayment(null)}
+                  className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-lg shadow-teal-600/25"
+                >
+                  {savingEdit ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Save UTR Changes</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
