@@ -1103,7 +1103,9 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   cryptoNetwork: 'USDT (TRC20) / TRX',
   cryptoMerchantName: 'SecureSMM Crypto Treasury',
   cryptoQrUrl: '',
-  cryptoInstructions: 'Send USDT (TRC-20) or TRX to the official wallet address. Submit the 12-digit transaction ID or hash.',
+  cryptoInstructions: 'Send USDT (TRC-20) or TRX to the official wallet address. Submit the transaction ID or hash.',
+  heleketMerchantId: '',
+  heleketApiKey: '',
 
   // 6. Paytm Direct (Optional Method)
   paytmStatus: 'enabled',
@@ -1120,6 +1122,13 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   gpayMerchantName: 'SecureSMM Google Pay',
   gpayQrUrl: '',
   gpayInstructions: 'Scan with Google Pay App.',
+
+  // Instant UTR Auto-Credit & Deposit Limits
+  utrAutoCreditStatus: 'enabled',
+  minDeposit: '10',
+  maxDeposit: '50000',
+  bharatpeInstructions: 'Scan with PhonePe, Google Pay, Paytm, BHIM, or any UPI app and submit your 12-digit UTR for instant wallet credit.',
+  bankTransferInstructions: '',
 
   // Global Gateways
   stripeStatus: 'enabled',
@@ -1198,9 +1207,8 @@ async function initBharatpeSettings() {
       const existing = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
       if (existing.length > 0) {
         if (
-          existing[0].value === '' || 
-          existing[0].value === 'unlinked' || 
-          existing[0].value === '9988776655@bharatpe' || 
+          existing[0].value === '' ||
+          existing[0].value === '9988776655@bharatpe' ||
           existing[0].value === 'BharatPe Merchant' ||
           existing[0].value === '9988776655' ||
           existing[0].value === 'BHARATPE2HOD0Q1Y4T29351@unitype'
@@ -3280,17 +3288,31 @@ router.post('/user/deposit/submit-utr', requireAuth, async (req: AuthRequest, re
   try {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
     const { orderRef, utr, paymentMethod } = req.body;
+    const settingsMap = await getSettingsMap();
+    const minDep = Math.max(1, parseFloat(settingsMap['minDeposit'] || '10') || 10);
+    const maxDep = Math.max(minDep, parseFloat(settingsMap['maxDeposit'] || '50000') || 50000);
+    const methodLabel = String(paymentMethod || 'BharatPe UPI QR').trim();
+    const isCryptoOrManual = /crypto|heleket|binance|bank/i.test(methodLabel);
 
-    const cleanUtr = String(utr || '').trim().replace(/\D/g, '');
-    if (cleanUtr.length !== 12) {
-      return res.status(400).json({ error: 'Invalid UPI Transaction Reference Number (UTR). Must be exactly 12 digits.' });
-    }
+    const rawRef = String(utr || '').trim();
+    const cleanUtr = isCryptoOrManual
+      ? rawRef.replace(/[^a-zA-Z0-9_-]/g, '')
+      : rawRef.replace(/\D/g, '');
 
-    // Anti-Fake / Anti-Test patterns detection
-    const isRepeated = /^(\d)\1{11}$/.test(cleanUtr);
-    const isSequential = '01234567890123456789'.includes(cleanUtr) || '98765432109876543210'.includes(cleanUtr);
-    if (isRepeated || isSequential) {
-      return res.status(400).json({ error: 'Fake or dummy UTR number detected. Please enter your real 12-digit UPI bank reference.' });
+    if (isCryptoOrManual) {
+      if (cleanUtr.length < 6 || cleanUtr.length > 96) {
+        return res.status(400).json({ error: 'Please enter a valid Transaction Hash / Order Reference (6–96 characters).' });
+      }
+    } else {
+      if (cleanUtr.length !== 12) {
+        return res.status(400).json({ error: 'Invalid UPI Transaction Reference Number (UTR). Must be exactly 12 digits.' });
+      }
+      // Anti-Fake / Anti-Test patterns detection
+      const isRepeated = /^(\d)\1{11}$/.test(cleanUtr);
+      const isSequential = '01234567890123456789'.includes(cleanUtr) || '98765432109876543210'.includes(cleanUtr);
+      if (isRepeated || isSequential) {
+        return res.status(400).json({ error: 'Fake or dummy UTR number detected. Please enter your real 12-digit UPI bank reference.' });
+      }
     }
 
     let targetPayment: any = null;
@@ -3330,14 +3352,27 @@ router.post('/user/deposit/submit-utr', requireAuth, async (req: AuthRequest, re
     const userEnteredAmount = parseFloat(req.body.amount);
     let expectedAmount = (!isNaN(userEnteredAmount) && userEnteredAmount > 0)
       ? userEnteredAmount
-      : (targetPayment && targetPayment.amount > 0 ? targetPayment.amount : 10);
+      : (targetPayment && targetPayment.amount > 0 ? targetPayment.amount : minDep);
+
+    if (expectedAmount < minDep || expectedAmount > maxDep) {
+      return res.status(400).json({ error: `Deposit amount must be between ₹${minDep} and ₹${maxDep}.` });
+    }
+
+    // Apply PhonePe QR 2 Bonus if eligible
+    let bonusAmount = 0;
+    if (/qr 2|bonus/i.test(methodLabel) && settingsMap['phonepeBonusStatus'] !== 'disabled') {
+      const bonusMin = parseFloat(settingsMap['phonepeBonusMinAmount'] || '1000') || 1000;
+      const bonusPct = parseFloat(settingsMap['phonepeBonusPercent'] || '2') || 0;
+      if (expectedAmount >= bonusMin && bonusPct > 0) {
+        bonusAmount = Number(((expectedAmount * bonusPct) / 100).toFixed(2));
+      }
+    }
 
     // If no existing payment record, create pending entry with cleanUtr
     if (!targetPayment) {
-      const methodLabel = paymentMethod || 'BharatPe UPI QR';
       const [newPending] = await db.insert(payments).values({
         userId: req.user.id,
-        amount: expectedAmount,
+        amount: expectedAmount + bonusAmount,
         paymentMethod: methodLabel,
         transactionId: cleanUtr,
         status: 'pending',
@@ -3347,10 +3382,39 @@ router.post('/user/deposit/submit-utr', requireAuth, async (req: AuthRequest, re
       return res.status(400).json({ error: 'This payment order is already completed and credited.' });
     }
 
-    const settingsMap = await getSettingsMap();
-    const effectiveMethod = paymentMethod || targetPayment?.paymentMethod || 'PhonePe QR';
+    const effectiveMethod = methodLabel || targetPayment?.paymentMethod || 'BharatPe UPI QR';
+    const autoCreditEnabled = settingsMap['utrAutoCreditStatus'] !== 'disabled';
 
-    // Run Automated Server-Side Verification (PhonePe QR / BharatPe API)
+    // Crypto / Bank Transfer / Manual Approval Mode -> Record as pending for admin approval
+    if (isCryptoOrManual || !autoCreditEnabled) {
+      await db.update(payments).set({
+        amount: expectedAmount + bonusAmount,
+        paymentMethod: effectiveMethod,
+        transactionId: cleanUtr,
+        status: 'pending',
+      }).where(eq(payments.id, targetPayment.id));
+
+      await logActivity(
+        req.user.id,
+        'Deposit Submitted (Pending Approval)',
+        `${effectiveMethod} deposit of ₹${expectedAmount} submitted with ref ${cleanUtr}`,
+        req.ip
+      );
+
+      return res.json({
+        success: true,
+        pending: true,
+        status: 'pending',
+        orderRef: cleanUtr,
+        transactionId: cleanUtr,
+        amount: expectedAmount + bonusAmount,
+        message: isCryptoOrManual
+          ? 'Payment reference submitted! Your deposit is queued for verification and will be credited shortly.'
+          : '12-digit UTR submitted! Pending administrator approval.',
+      });
+    }
+
+    // Run Automated Server-Side Verification (PhonePe / Paytm / GPay / BharatPe API)
     const verification = await verifyPaymentWithOfficialProvider({
       utr: cleanUtr,
       expectedAmount: expectedAmount > 0 ? expectedAmount : undefined,
@@ -3383,10 +3447,11 @@ router.post('/user/deposit/submit-utr', requireAuth, async (req: AuthRequest, re
       });
     }
 
-    // Verification Succeeded! Execute Atomic Wallet Credit with Actual Detected Amount
-    const creditAmount = verification.verifiedAmount && verification.verifiedAmount > 0
+    // Verification Succeeded! Execute Atomic Wallet Credit with Actual Detected Amount + Bonus
+    const baseCredit = verification.verifiedAmount && verification.verifiedAmount > 0
       ? verification.verifiedAmount
-      : (expectedAmount > 0 ? expectedAmount : 10);
+      : (expectedAmount > 0 ? expectedAmount : minDep);
+    const creditAmount = Number((baseCredit + bonusAmount).toFixed(2));
 
     // Ensure cleanUtr does not conflict with another existing uncompleted record
     if (targetPayment.transactionId !== cleanUtr) {
@@ -5465,6 +5530,7 @@ router.get(['/public-settings', '/public/settings', '/settings/public'], async (
       'googleClientSecret',
       'bharatpeToken',
       'bharatpeWebhookSecret',
+      'heleketApiKey',
       'fast2smsApiKey',
       'twoFactorApiKey',
       'msg91AuthKey',

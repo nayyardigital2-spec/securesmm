@@ -67,6 +67,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Upload,
+  Copy,
+  Check,
+  Zap,
+  Building2,
 } from 'lucide-react';
 import { User, Category, Service, Order, Ticket as TicketType, Coupon, Announcement, ActivityLog, Appointment } from '../types.ts';
 import { AnimatedLogo } from './AnimatedLogo.tsx';
@@ -567,6 +571,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     cryptoMerchantName: 'SecureSMM Crypto Treasury',
     cryptoQrUrl: '',
     cryptoInstructions: 'Send USDT (TRC-20) or TRX to the official wallet address. Submit the 12-digit transaction ID or hash.',
+    heleketMerchantId: '',
+    heleketApiKey: '',
 
     paytmStatus: 'enabled',
     paytmTitle: 'Paytm Only',
@@ -581,6 +587,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     gpayMerchantName: 'SecureSMM Google Pay',
     gpayQrUrl: '',
     gpayInstructions: 'Scan with Google Pay App.',
+
+    utrAutoCreditStatus: 'enabled',
+    minDeposit: '10',
+    maxDeposit: '50000',
+    bharatpeInstructions: 'Scan with PhonePe, Google Pay, Paytm, BHIM, or any UPI app and submit your 12-digit UTR for instant wallet credit.',
+    bankTransferInstructions: '',
+    bharatpeQrUrl: '',
 
     bharatpeMerchantId: '64225077',
     bharatpeToken: '87bc04ed970a476cb113dd7dd6108bc0',
@@ -614,7 +627,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     adminEmail: 'upyashi3114@gmail.com, bhattg805@gmail.com'
   });
 
-  const [adminPaymentMethodTab, setAdminPaymentMethodTab] = useState<'all_upi' | 'phonepe' | 'phonepe_bonus' | 'binance' | 'crypto' | 'paytm' | 'gpay' | 'manual_bank' | 'global_gateways'>('all_upi');
+  const [adminPaymentMethodTab, setAdminPaymentMethodTab] = useState<'bharatpe' | 'crypto' | 'phonepe' | 'paytm' | 'gpay_all_upi' | 'utr_auto_credit' | 'bank_global'>('bharatpe');
+  const [copiedField, setCopiedField] = useState<string>('');
+  const handleCopyField = (value: string, key: string) => {
+    if (!value) return;
+    navigator.clipboard.writeText(value);
+    setCopiedField(key);
+    setTimeout(() => setCopiedField(''), 2000);
+  };
 
   // BharatPe Linking State
   const [setupStep, setSetupStep] = useState<'intro' | 'mobile' | 'otp'>('intro');
@@ -6721,251 +6741,1314 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                 </div>
               </div>
 
-              {/* Box 6B: PhonePe QR & UPI Gateway Configuration */}
-              <div className="glass-card p-6 rounded-2xl border border-purple-500/30 bg-gradient-to-r from-purple-950/20 via-indigo-950/15 to-[#0b101f] space-y-6 lg:col-span-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2.5 bg-gradient-to-tr from-purple-600 to-indigo-600 text-white rounded-xl shadow-md">
-                      <Smartphone className="w-5 h-5" />
+              {/* Payment Gateway & UPI Settings — All-in-One Manager */}
+              <div className="glass-card rounded-2xl border border-emerald-500/20 bg-[#0b101d] overflow-hidden lg:col-span-2">
+                {/* Header Bar */}
+                <div className="p-5 sm:p-6 border-b border-white/10 bg-gradient-to-r from-[#0e1921] via-[#0d1522] to-[#0b101d] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-400 text-[#051a14] flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
+                      <Wallet className="w-5 h-5" />
                     </div>
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <h4 className="text-sm font-black text-white">PhonePe QR & UPI Gateway</h4>
-                        <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase ${
-                          panelSettings.phonepeStatus === 'enabled'
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : 'bg-red-500/10 text-red-400 border border-red-500/20'
-                        }`}>
-                          {panelSettings.phonepeStatus === 'enabled' ? 'Active' : 'Disabled'}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-base sm:text-lg font-black text-white tracking-tight">Payment Gateway &amp; UPI Settings</h4>
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                          ALL-IN-ONE MANAGER
                         </span>
                       </div>
-                      <p className="text-[11px] text-gray-400 mt-0.5">
-                        Configure PhonePe QR image, UPI ID, and automated 12-digit UTR payment verification.
+                      <p className="text-xs text-gray-400 mt-0.5 truncate">
+                        Configure BharatPe, PhonePe, Paytm, Google Pay, UPI VPAs, and Instant 12-digit UTR Auto-Credit
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center space-x-3 self-start sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => setPanelSettings({
-                        ...panelSettings,
-                        phonepeStatus: panelSettings.phonepeStatus === 'enabled' ? 'disabled' : 'enabled'
-                      })}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
-                        panelSettings.phonepeStatus === 'enabled'
-                          ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-md shadow-purple-600/30'
-                          : 'bg-white/10 hover:bg-white/20 text-gray-300'
-                      }`}
-                    >
-                      <span>{panelSettings.phonepeStatus === 'enabled' ? 'Enabled' : 'Click to Enable'}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveSettings}
+                    disabled={loading}
+                    className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#051a14] text-xs font-black tracking-wide uppercase transition-all shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    <span>SAVE ALL PAYMENT SETTINGS</span>
+                  </button>
                 </div>
 
-                {/* Explainer Callout */}
-                <div className="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-200 text-xs flex items-start space-x-2.5">
-                  <QrCode className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <span className="font-bold text-white">Automated User Panel Flow:</span>
-                    <p className="text-[11px] text-purple-300 leading-relaxed">
-                      In the user Add Funds panel, when users enter ₹10 or more, the PhonePe QR code is dynamically generated with the exact amount. Directly underneath the QR, users enter the 12-digit UTR from their PhonePe payment receipt to verify and credit their wallet balance instantly.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">PhonePe UPI VPA / ID</label>
-                    <input
-                      type="text"
-                      placeholder="8795005604@ybl"
-                      value={panelSettings.phonepeVpa || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, phonepeVpa: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors font-mono"
-                    />
-                    <p className="text-[10px] text-gray-500 mt-1">e.g. 8795005604@ybl, yourphone@ibl, or phonepe UPI ID</p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">PhonePe Merchant / Business Name</label>
-                    <input
-                      type="text"
-                      placeholder="SecureSMM PhonePe"
-                      value={panelSettings.phonepeMerchantName || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, phonepeMerchantName: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
-                    />
-                    <p className="text-[10px] text-gray-500 mt-1">Displayed to users when paying in PhonePe</p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Display Title in User Panel</label>
-                    <input
-                      type="text"
-                      placeholder="PhonePe QR"
-                      value={panelSettings.phonepeTitle || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, phonepeTitle: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
-                    />
-                    <p className="text-[10px] text-gray-500 mt-1">Tab label shown in user deposit screen</p>
-                  </div>
-
-                  {/* QR Image Upload & URL input */}
-                  <div className="md:col-span-2 space-y-3">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide">
-                      PhonePe QR Code Image (Upload File or Enter Image URL)
-                    </label>
-                    
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <input
-                        type="text"
-                        placeholder="https://example.com/phonepe-qr.jpg or upload below"
-                        value={panelSettings.phonepeQrUrl || ''}
-                        onChange={e => setPanelSettings({ ...panelSettings, phonepeQrUrl: e.target.value })}
-                        className="flex-1 px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors font-mono"
-                      />
-                      
-                      <label className="px-4 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center justify-center space-x-2 cursor-pointer shadow-md shadow-purple-600/20 transition-all shrink-0">
-                        <Upload className="w-4 h-4" />
-                        <span>Upload QR Image</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={e => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              if (file.size > 3 * 1024 * 1024) {
-                                showError('QR Code file size must be less than 3MB.');
-                                return;
-                              }
-                              const reader = new FileReader();
-                              reader.onload = () => {
-                                if (typeof reader.result === 'string') {
-                                  setPanelSettings({ ...panelSettings, phonepeQrUrl: reader.result });
-                                  showSuccess('PhonePe QR image loaded! Click Save All Settings below.');
-                                }
-                              };
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="text-[10px] text-gray-400">
-                      If left blank, the system automatically generates an official dynamic PhonePe QR code based on the user's entered amount and your UPI VPA!
-                    </p>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1.5">PhonePe Instructions</label>
-                      <input
-                        type="text"
-                        placeholder="Enter amount (min ₹10) to generate QR. Scan via PhonePe and submit 12-digit UTR below."
-                        value={panelSettings.phonepeInstructions || ''}
-                        onChange={e => setPanelSettings({ ...panelSettings, phonepeInstructions: e.target.value })}
-                        className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
-                      />
-                    </div>
-                  </div>
-
-                  {/* QR Code Preview Box */}
-                  <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-[#0b101f]/80 border border-white/5 space-y-2">
-                    <span className="text-[11px] font-bold text-gray-400">QR Code Preview</span>
-                    {panelSettings.phonepeQrUrl ? (
-                      <div className="relative group">
-                        <img
-                          src={panelSettings.phonepeQrUrl}
-                          alt="PhonePe QR Preview"
-                          className="w-28 h-28 object-contain rounded-xl bg-white p-2 border border-purple-500/30 shadow-lg"
-                        />
+                {/* Single-Line Scrollable Tab Strip */}
+                <div className="px-5 sm:px-6 pt-4 pb-3 border-b border-white/5 bg-[#090d16]">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1.5">
+                    {[
+                      { id: 'bharatpe' as const, label: 'BharatPe UPI', prefix: '₹', activeClass: 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300 shadow-sm shadow-emerald-500/10' },
+                      { id: 'crypto' as const, label: 'Crypto Payment', prefix: '₿', activeClass: 'border-teal-400/70 bg-teal-500/15 text-teal-300' },
+                      { id: 'phonepe' as const, label: 'PhonePe UPI', prefix: 'पे', activeClass: 'border-purple-400/70 bg-purple-500/15 text-purple-300' },
+                      { id: 'paytm' as const, label: 'Paytm UPI', prefix: 'P', activeClass: 'border-sky-400/70 bg-sky-500/15 text-sky-300' },
+                      { id: 'gpay_all_upi' as const, label: 'Google Pay & All UPI', prefix: 'G', activeClass: 'border-amber-400/70 bg-amber-500/15 text-amber-300' },
+                      { id: 'utr_auto_credit' as const, label: 'Instant UTR Auto-Credit', prefix: '⚡', activeClass: 'border-yellow-400/70 bg-yellow-500/15 text-yellow-300' },
+                      { id: 'bank_global' as const, label: 'Bank & Global', prefix: '🏦', activeClass: 'border-indigo-400/70 bg-indigo-500/15 text-indigo-300' },
+                    ].map(tab => {
+                      const active = adminPaymentMethodTab === tab.id;
+                      return (
                         <button
+                          key={tab.id}
                           type="button"
-                          onClick={() => setPanelSettings({ ...panelSettings, phonepeQrUrl: '' })}
-                          className="mt-2 w-full px-2 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded-lg text-[10px] font-bold flex items-center justify-center space-x-1 cursor-pointer transition-colors"
+                          onClick={() => setAdminPaymentMethodTab(tab.id)}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer ${
+                            active
+                              ? tab.activeClass
+                              : 'border-white/10 bg-[#0e1422] text-gray-300 hover:text-white hover:border-white/20'
+                          }`}
                         >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Remove</span>
+                          <span className="font-mono font-black opacity-90">{tab.prefix}</span>
+                          <span>{tab.label}</span>
                         </button>
-                      </div>
-                    ) : (
-                      <div className="w-28 h-28 rounded-xl border border-dashed border-white/20 flex flex-col items-center justify-center text-center p-2 text-gray-500 space-y-1">
-                        <QrCode className="w-6 h-6 text-purple-400/50" />
-                        <span className="text-[10px] text-gray-400">Auto Dynamic QR Active</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Box 6C: Add Funds, QR Code & Bank Transfer Content */}
-              <div className="glass-card p-6 rounded-2xl border border-white/5 space-y-6 lg:col-span-2">
-                <div className="flex items-center space-x-3 border-b border-white/5 pb-3">
-                  <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-lg">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Add Funds Page, QR Code & Bank Details</h4>
-                    <p className="text-[11px] text-gray-400 mt-0.5">Customize payment QR image, UPI ID, manual bank transfer instructions, and helper text for deposits.</p>
+                      );
+                    })}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">UPI / BharatPe QR Code Image URL</label>
-                    <input
-                      type="text"
-                      placeholder="https://example.com/qr-code.png"
-                      value={panelSettings.bharatpeQrUrl || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, bharatpeQrUrl: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors font-mono"
-                    />
-                  </div>
+                {/* Active Tab Content */}
+                <div className="p-5 sm:p-6">
+                  {/* TAB 1: BHARATPE UPI */}
+                  {adminPaymentMethodTab === 'bharatpe' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-xs shrink-0">
+                              ₹BP
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h5 className="text-sm font-black text-white">BharatPe Dynamic UPI Gateway</h5>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                  panelSettings.bharatpeStatus === 'linked'
+                                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-red-500/15 text-red-400 border border-red-500/30'
+                                }`}>
+                                  {panelSettings.bharatpeStatus === 'linked' ? 'ACTIVE' : 'INACTIVE'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-gray-400 mt-0.5">
+                                Zero transaction fees • Instant peer-to-peer bank settlement
+                              </p>
+                            </div>
+                          </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Merchant Name</label>
-                    <input
-                      type="text"
-                      placeholder="SecureSMM Official"
-                      value={panelSettings.bharatpeMerchantName || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, bharatpeMerchantName: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors"
-                    />
-                  </div>
+                          <select
+                            value={panelSettings.bharatpeStatus || 'linked'}
+                            onChange={e => setPanelSettings({ ...panelSettings, bharatpeStatus: e.target.value })}
+                            className="px-3 py-2 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+                          >
+                            <option value="linked" className="bg-[#0b101f] text-emerald-400">Enabled (Active)</option>
+                            <option value="unlinked" className="bg-[#0b101f] text-red-400">Disabled (Inactive)</option>
+                          </select>
+                        </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">UPI VPA / ID</label>
-                    <input
-                      type="text"
-                      placeholder="paytm-12345@paytm"
-                      value={panelSettings.bharatpeVpa || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, bharatpeVpa: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors font-mono"
-                    />
-                  </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                              BHARATPE MERCHANT ID (MID)
+                            </label>
+                            <input
+                              type="text"
+                              value={panelSettings.bharatpeMerchantId || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeMerchantId: e.target.value })}
+                              placeholder="64225077"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                            />
+                            <p className="text-[10px] text-gray-500 mt-1">Can also be set in Vercel BHARATPE_MERCHANT_ID</p>
+                          </div>
 
-                  <div className="md:col-span-2">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Manual Bank Transfer Details / Instructions</label>
-                    <textarea
-                      rows={3}
-                      placeholder="Bank: HDFC Bank&#10;A/C: 50100234567890&#10;IFSC: HDFC0001234&#10;Holder: SecureSMM Services"
-                      value={panelSettings.bankTransferInstructions || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, bankTransferInstructions: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors font-mono resize-none leading-relaxed"
-                    />
-                  </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                              BHARATPE API TOKEN / SECRET
+                            </label>
+                            <input
+                              type="password"
+                              value={panelSettings.bharatpeToken || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeToken: e.target.value })}
+                              placeholder="Enter BharatPe Token"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                            />
+                            <p className="text-[10px] text-gray-500 mt-1">Can also be set in Vercel BHARATPE_TOKEN</p>
+                          </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Add Funds Page Note / Notice</label>
-                    <textarea
-                      rows={3}
-                      placeholder="⚠️ Please make sure to enter correct 12-digit UTR number for automatic credit."
-                      value={panelSettings.addFundPageContent || ''}
-                      onChange={e => setPanelSettings({ ...panelSettings, addFundPageContent: e.target.value })}
-                      className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-purple-500 transition-colors resize-none leading-relaxed"
-                    />
-                  </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                              REGISTERED MOBILE (+91)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={10}
+                              value={panelSettings.bharatpePhone || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpePhone: e.target.value.replace(/\D/g, '') })}
+                              placeholder="8795005604"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono tabular-nums focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                              MERCHANT DISPLAY NAME
+                            </label>
+                            <input
+                              type="text"
+                              value={panelSettings.bharatpeMerchantName || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeMerchantName: e.target.value })}
+                              placeholder="PRIYA"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-bold focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                            LINKED UPI ID (VPA) FOR BHARATPE QR
+                          </label>
+                          <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1.5 pl-3.5 focus-within:border-emerald-500">
+                            <input
+                              type="text"
+                              value={panelSettings.bharatpeVpa || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeVpa: e.target.value })}
+                              placeholder="BHARATPE2H0D0Q1Y4T29351@unitype"
+                              className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleCopyField(panelSettings.bharatpeVpa || '', 'bp_vpa')}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                            >
+                              {copiedField === 'bp_vpa' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                              <span>{copiedField === 'bp_vpa' ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                            CUSTOM STANDEE / QR IMAGE URL (OPTIONAL)
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={panelSettings.bharatpeQrUrl || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeQrUrl: e.target.value })}
+                              placeholder="https://example.com/my-bharatpe-qr.jpg (Leave empty for dynamic QR)"
+                              className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                            />
+                            <label className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+                              <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Upload QR</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={e => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    if (file.size > 3 * 1024 * 1024) {
+                                      showError('QR Code file size must be less than 3MB.');
+                                      return;
+                                    }
+                                    const reader = new FileReader();
+                                    reader.onload = () => {
+                                      if (typeof reader.result === 'string') {
+                                        setPanelSettings({ ...panelSettings, bharatpeQrUrl: reader.result });
+                                        showSuccess('BharatPe QR image loaded. Click Save All Payment Settings.');
+                                      }
+                                    };
+                                    reader.readAsDataURL(file);
+                                  }
+                                }}
+                              />
+                            </label>
+                            {panelSettings.bharatpeQrUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setPanelSettings({ ...panelSettings, bharatpeQrUrl: '' })}
+                                className="px-3 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-bold cursor-pointer shrink-0"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                            BHARATPE CHECKOUT INSTRUCTIONS
+                          </label>
+                          <input
+                            type="text"
+                            value={panelSettings.bharatpeInstructions || ''}
+                            onChange={e => setPanelSettings({ ...panelSettings, bharatpeInstructions: e.target.value })}
+                            placeholder="Scan with any UPI app and submit your 12-digit UTR for instant credit."
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+
+                        {/* Phone OTP Account Linking & Actions */}
+                        <div className="pt-3 border-t border-white/10 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleSaveBharatpeSettings}
+                                disabled={bpLoading}
+                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                              >
+                                {bpLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                                <span>Save BharatPe Details</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSetupStep(setupStep === 'mobile' ? 'intro' : 'mobile')}
+                                className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Link via Phone OTP</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowSmsGatewayConfig(!showSmsGatewayConfig)}
+                                className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 text-xs font-semibold cursor-pointer"
+                              >
+                                SMS Keys
+                              </button>
+                            </div>
+                            {panelSettings.bharatpeStatus === 'linked' && (
+                              <button
+                                type="button"
+                                onClick={handleUnlinkBharatpe}
+                                disabled={bpLoading}
+                                className="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-bold cursor-pointer"
+                              >
+                                Disconnect
+                              </button>
+                            )}
+                          </div>
+
+                          {showSmsGatewayConfig && (
+                            <div className="p-3.5 rounded-xl bg-[#090d16] border border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Fast2SMS API Key</label>
+                                <input
+                                  type="password"
+                                  value={panelSettings.fast2smsApiKey || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, fast2smsApiKey: e.target.value })}
+                                  placeholder="Enter Fast2SMS Key"
+                                  className="w-full px-3 py-2 rounded-lg bg-[#0d131f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">2Factor API Key</label>
+                                <input
+                                  type="password"
+                                  value={panelSettings.twoFactorApiKey || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, twoFactorApiKey: e.target.value })}
+                                  placeholder="Enter 2Factor Key"
+                                  className="w-full px-3 py-2 rounded-lg bg-[#0d131f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {setupStep === 'mobile' && (
+                            <div className="p-4 rounded-xl bg-[#090d16] border border-emerald-500/20 space-y-3">
+                              <div className="text-xs font-bold text-white">Send Verification OTP via SMS</div>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={10}
+                                  placeholder="10-digit mobile number"
+                                  value={bharatpePhone}
+                                  onChange={e => setBharatpePhone(e.target.value.replace(/\D/g, ''))}
+                                  className="flex-1 px-3 py-2 rounded-lg bg-[#0d131f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleRequestBharatpeOtp}
+                                  disabled={bpLoading || bharatpePhone.length < 10}
+                                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                                >
+                                  Send OTP
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {setupStep === 'otp' && (
+                            <div className="p-4 rounded-xl bg-[#090d16] border border-emerald-500/30 space-y-3">
+                              <div className="text-xs font-bold text-emerald-400">Enter 6-Digit SMS OTP sent to +91 {bharatpePhone}</div>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={6}
+                                  placeholder="6-digit OTP"
+                                  value={bharatpeOTP}
+                                  onChange={e => setBharatpeOTP(e.target.value.replace(/\D/g, ''))}
+                                  className="w-40 px-3 py-2 rounded-lg bg-[#0d131f] border border-white/15 text-white text-sm font-mono font-bold tracking-widest focus:outline-none focus:border-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleVerifyBharatpeOtp}
+                                  disabled={bpLoading || bharatpeOTP.length < 6}
+                                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                                >
+                                  Verify &amp; Link
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setOtpRequested(false); setBharatpeOTP(''); setSetupStep('mobile'); }}
+                                  className="px-3 py-2 rounded-lg bg-white/5 text-gray-300 text-xs font-semibold cursor-pointer"
+                                >
+                                  Back
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right Live Standee Preview */}
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
+                        <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-black uppercase tracking-wider">
+                          LIVE DYNAMIC BHARATPE STANDEE
+                        </span>
+                        <p className="text-xs text-gray-400 mt-2 mb-5">
+                          This payload is generated for users on Checkout
+                        </p>
+
+                        <div
+                          className="w-60 rounded-[2rem] p-4 border border-[#02a08b]/30 shadow-2xl relative overflow-hidden flex flex-col items-center select-none"
+                          style={{ background: 'linear-gradient(171deg, #f26c5f 63%, #017f6e 63%)' }}
+                        >
+                          <div className="w-full text-center mb-3 pt-1">
+                            <div className="text-white text-[9px] tracking-[0.18em] uppercase font-bold leading-none opacity-95 mb-1">
+                              HAI YAKEEN
+                            </div>
+                            <div className="flex items-center justify-center gap-1.5">
+                              <span className="w-4 h-4 rounded-full bg-[#35cac0] flex items-center justify-center shadow-sm">
+                                <span className="w-2 h-2 rounded-full border-[1.5px] border-white border-t-transparent border-l-transparent transform -rotate-45"></span>
+                              </span>
+                              <span className="text-white text-base font-black tracking-tight leading-none">
+                                Bharat<span className="font-light">Pe</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full bg-white rounded-[1.25rem] p-3.5 flex flex-col items-center shadow-lg">
+                            <div className="text-center font-black text-sm text-gray-950 tracking-wider uppercase mb-2.5 leading-none">
+                              {panelSettings.bharatpeMerchantName || 'PRIYA'}
+                            </div>
+
+                            <div className="w-36 h-36 border border-gray-100 rounded-xl p-1.5 flex items-center justify-center bg-white relative shadow-sm overflow-hidden">
+                              <img
+                                src={
+                                  panelSettings.bharatpeQrUrl ||
+                                  `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+                                    `upi://pay?pa=${panelSettings.bharatpeVpa || 'BHARATPE2H0D0Q1Y4T29351@unitype'}&pn=${encodeURIComponent(
+                                      panelSettings.bharatpeMerchantName || 'PRIYA'
+                                    )}&am=100.00&cu=INR&tn=SecureSMM`
+                                  )}`
+                                }
+                                alt="BharatPe QR Standee Preview"
+                                className="w-full h-full object-contain"
+                                referrerPolicy="no-referrer"
+                              />
+                              {!panelSettings.bharatpeQrUrl && (
+                                <div className="absolute inset-0 m-auto w-8 h-8 bg-white rounded-full flex items-center justify-center p-[2px] shadow-md border border-gray-100">
+                                  <div className="w-full h-full rounded-full bg-[#35cac0] flex items-center justify-center">
+                                    <div className="flex flex-col gap-[1.5px] w-3.5 transform rotate-[12deg]">
+                                      <div className="w-full h-[1.5px] bg-[#eb5e52] rounded-full"></div>
+                                      <div className="w-full h-[1.5px] bg-[#003831] rounded-full"></div>
+                                      <div className="w-full h-[1.5px] bg-white rounded-full"></div>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="w-full py-2 px-2.5 rounded-lg bg-[#F8F9FA] border border-gray-200 mt-2.5">
+                              <span className="text-[9px] font-extrabold text-[#0D233A] font-mono break-all leading-tight block">
+                                {panelSettings.bharatpeVpa || 'BHARATPE2H0D0Q1Y4T29351@unitype'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full pt-3 flex flex-col items-center">
+                            <div className="flex items-center gap-1.5 text-white font-black italic text-sm tracking-widest">
+                              <span>BHIM</span>
+                              <span className="opacity-70">❯</span>
+                              <span>UPI</span>
+                            </div>
+                            <div className="text-[7px] text-white/90 font-semibold mt-1">
+                              Pay with any UPI app
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: CRYPTO PAYMENT (HELEKET & BINANCE PAY) */}
+                  {adminPaymentMethodTab === 'crypto' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 space-y-5">
+                        {/* Heleket / On-chain Crypto */}
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">Heleket / On-Chain Crypto Gateway</h5>
+                              <p className="text-[11px] text-gray-400">Accept USDT (TRC20), TRX, or BTC via wallet address &amp; TxHash</p>
+                            </div>
+                            <select
+                              value={panelSettings.cryptoStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, cryptoStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Display Title</label>
+                              <input
+                                type="text"
+                                value={panelSettings.cryptoTitle || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, cryptoTitle: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Network / Asset</label>
+                              <input
+                                type="text"
+                                value={panelSettings.cryptoNetwork || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, cryptoNetwork: e.target.value })}
+                                placeholder="USDT (TRC20) / TRX"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Heleket Merchant ID (Optional)</label>
+                              <input
+                                type="text"
+                                value={panelSettings.heleketMerchantId || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, heleketMerchantId: e.target.value })}
+                                placeholder="Heleket UUID"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Heleket API Key (Server Only)</label>
+                              <input
+                                type="password"
+                                value={panelSettings.heleketApiKey || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, heleketApiKey: e.target.value })}
+                                placeholder="Private API key"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Deposit Wallet Address</label>
+                            <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1.5 pl-3.5">
+                              <input
+                                type="text"
+                                value={panelSettings.cryptoWalletAddress || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, cryptoWalletAddress: e.target.value })}
+                                className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleCopyField(panelSettings.cryptoWalletAddress || '', 'crypto_addr')}
+                                className="px-3 py-1.5 rounded-lg bg-teal-500/15 text-teal-300 border border-teal-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                              >
+                                {copiedField === 'crypto_addr' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                <span>{copiedField === 'crypto_addr' ? 'Copied' : 'Copy'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Custom Crypto QR URL (Optional)</label>
+                              <input
+                                type="text"
+                                value={panelSettings.cryptoQrUrl || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, cryptoQrUrl: e.target.value })}
+                                placeholder="Auto-generated if blank"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Crypto Instructions</label>
+                              <input
+                                type="text"
+                                value={panelSettings.cryptoInstructions || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, cryptoInstructions: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Binance Pay */}
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">Binance Pay</h5>
+                              <p className="text-[11px] text-gray-400">Instant zero-fee USDT transfer via Binance Pay ID</p>
+                            </div>
+                            <select
+                              value={panelSettings.binanceStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, binanceStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Binance Pay ID</label>
+                              <div className="flex items-center gap-1.5 bg-[#090d16] border border-white/10 rounded-xl p-1 pl-3">
+                                <input
+                                  type="text"
+                                  value={panelSettings.binancePayId || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, binancePayId: e.target.value })}
+                                  className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyField(panelSettings.binancePayId || '', 'bin_id')}
+                                  className="px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  {copiedField === 'bin_id' ? 'OK' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Title</label>
+                              <input
+                                type="text"
+                                value={panelSettings.binanceTitle || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, binanceTitle: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Currency</label>
+                              <input
+                                type="text"
+                                value={panelSettings.binanceCurrency || 'USDT'}
+                                onChange={e => setPanelSettings({ ...panelSettings, binanceCurrency: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 flex flex-col items-center text-center space-y-4">
+                        <span className="px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/30 text-teal-400 text-[10px] font-black uppercase tracking-wider">
+                          LIVE CRYPTO CHECKOUT PREVIEW
+                        </span>
+                        <div className="p-3 bg-white rounded-2xl shadow-xl">
+                          <img
+                            src={
+                              panelSettings.cryptoQrUrl ||
+                              `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                panelSettings.cryptoWalletAddress || 'TX9b57K8wX9q1mN4P2rS8tUvWxYzAbCdEf'
+                              )}`
+                            }
+                            alt="Crypto Wallet QR"
+                            className="w-40 h-40 object-contain"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="w-full p-3 rounded-xl bg-[#090d16] border border-white/10 space-y-1">
+                          <div className="text-[10px] font-bold text-teal-400 uppercase">{panelSettings.cryptoNetwork || 'USDT (TRC20)'}</div>
+                          <div className="text-[11px] font-mono text-gray-200 break-all">{panelSettings.cryptoWalletAddress}</div>
+                        </div>
+                        <div className="w-full p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs">
+                          <span className="text-amber-300 font-bold">Binance Pay ID: </span>
+                          <span className="font-mono text-white font-bold">{panelSettings.binancePayId}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 3: PHONEPE UPI (QR 1 + BONUS QR 2) */}
+                  {adminPaymentMethodTab === 'phonepe' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 space-y-5">
+                        {/* Primary PhonePe QR 1 */}
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">PhonePe UPI Gateway (QR 1)</h5>
+                              <p className="text-[11px] text-gray-400">Dynamic amount QR with instant 12-digit UTR credit</p>
+                            </div>
+                            <select
+                              value={panelSettings.phonepeStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, phonepeStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">PhonePe UPI VPA</label>
+                              <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1 pl-3">
+                                <input
+                                  type="text"
+                                  value={panelSettings.phonepeVpa || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, phonepeVpa: e.target.value })}
+                                  placeholder="8795005604@ybl"
+                                  className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyField(panelSettings.phonepeVpa || '', 'pp_vpa')}
+                                  className="px-2.5 py-1 rounded-lg bg-purple-500/20 text-purple-300 text-[10px] font-bold cursor-pointer shrink-0"
+                                >
+                                  {copiedField === 'pp_vpa' ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Merchant Display Name</label>
+                              <input
+                                type="text"
+                                value={panelSettings.phonepeMerchantName || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeMerchantName: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Checkout Label</label>
+                              <input
+                                type="text"
+                                value={panelSettings.phonepeTitle || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeTitle: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Custom QR URL / Upload</label>
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  value={panelSettings.phonepeQrUrl || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, phonepeQrUrl: e.target.value })}
+                                  placeholder="Auto QR if empty"
+                                  className="flex-1 px-3 py-2 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono min-w-0"
+                                />
+                                <label className="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer shrink-0 flex items-center">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={e => {
+                                      const file = e.target.files?.[0];
+                                      if (file && file.size <= 3 * 1024 * 1024) {
+                                        const reader = new FileReader();
+                                        reader.onload = () => {
+                                          if (typeof reader.result === 'string') {
+                                            setPanelSettings({ ...panelSettings, phonepeQrUrl: reader.result });
+                                            showSuccess('PhonePe QR loaded.');
+                                          }
+                                        };
+                                        reader.readAsDataURL(file);
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">PhonePe Instructions</label>
+                            <input
+                              type="text"
+                              value={panelSettings.phonepeInstructions || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, phonepeInstructions: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        {/* PhonePe Bonus QR 2 */}
+                        <div className="bg-[#0d131f] border border-purple-500/20 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">PhonePe Bonus Gateway (QR 2)</h5>
+                              <p className="text-[11px] text-gray-400">Reward high-value PhonePe deposits with automatic bonus credit</p>
+                            </div>
+                            <select
+                              value={panelSettings.phonepeBonusStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, phonepeBonusStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Bonus QR VPA</label>
+                              <input
+                                type="text"
+                                value={panelSettings.phonepeBonusVpa || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeBonusVpa: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Checkout Title</label>
+                              <input
+                                type="text"
+                                value={panelSettings.phonepeBonusTitle || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeBonusTitle: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Bonus Percentage (%)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="25"
+                                value={panelSettings.phonepeBonusPercent || '2'}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeBonusPercent: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono tabular-nums"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Minimum Deposit for Bonus (₹)</label>
+                              <input
+                                type="number"
+                                min="10"
+                                value={panelSettings.phonepeBonusMinAmount || '1000'}
+                                onChange={e => setPanelSettings({ ...panelSettings, phonepeBonusMinAmount: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono tabular-nums"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 flex flex-col items-center text-center space-y-4">
+                        <span className="px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-black uppercase tracking-wider">
+                          LIVE PHONEPE QR PREVIEW
+                        </span>
+                        <div className="w-56 rounded-3xl p-4 bg-gradient-to-b from-[#5f259f] to-[#3f1470] border border-purple-400/30 shadow-2xl flex flex-col items-center">
+                          <div className="text-white font-black text-sm mb-2">पे PhonePe</div>
+                          <div className="w-full bg-white rounded-2xl p-3 flex flex-col items-center">
+                            <div className="text-xs font-black text-gray-900 uppercase mb-2">{panelSettings.phonepeMerchantName || 'SecureSMM PhonePe'}</div>
+                            <img
+                              src={
+                                panelSettings.phonepeQrUrl ||
+                                `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                  `upi://pay?pa=${panelSettings.phonepeVpa || '8795005604@ybl'}&pn=${encodeURIComponent(
+                                    panelSettings.phonepeMerchantName || 'SecureSMM PhonePe'
+                                  )}&am=100.00&cu=INR`
+                                )}`
+                              }
+                              alt="PhonePe QR Preview"
+                              className="w-32 h-32 object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="w-full mt-2 py-1.5 px-2 rounded-lg bg-purple-50 border border-purple-100 text-[9px] font-mono font-bold text-purple-900 break-all">
+                              {panelSettings.phonepeVpa || '8795005604@ybl'}
+                            </div>
+                          </div>
+                          {panelSettings.phonepeBonusStatus === 'enabled' && (
+                            <div className="mt-3 px-2.5 py-1 rounded-full bg-white/15 text-white text-[10px] font-bold">
+                              +{panelSettings.phonepeBonusPercent || 2}% Bonus on QR 2 (₹{panelSettings.phonepeBonusMinAmount || 1000}+)
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 4: PAYTM UPI */}
+                  {adminPaymentMethodTab === 'paytm' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                        <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                          <div>
+                            <h5 className="text-sm font-black text-white">Paytm UPI Direct Gateway</h5>
+                            <p className="text-[11px] text-gray-400">Accept Paytm Wallet &amp; Paytm UPI transfers</p>
+                          </div>
+                          <select
+                            value={panelSettings.paytmStatus || 'enabled'}
+                            onChange={e => setPanelSettings({ ...panelSettings, paytmStatus: e.target.value })}
+                            className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                          >
+                            <option value="enabled">Enabled</option>
+                            <option value="disabled">Disabled</option>
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Paytm UPI VPA</label>
+                            <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1 pl-3">
+                              <input
+                                type="text"
+                                value={panelSettings.paytmVpa || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, paytmVpa: e.target.value })}
+                                className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleCopyField(panelSettings.paytmVpa || '', 'paytm_vpa')}
+                                className="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 text-[10px] font-bold cursor-pointer"
+                              >
+                                {copiedField === 'paytm_vpa' ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Merchant Display Name</label>
+                            <input
+                              type="text"
+                              value={panelSettings.paytmMerchantName || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, paytmMerchantName: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Display Title</label>
+                            <input
+                              type="text"
+                              value={panelSettings.paytmTitle || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, paytmTitle: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Custom Paytm QR URL</label>
+                            <input
+                              type="text"
+                              value={panelSettings.paytmQrUrl || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, paytmQrUrl: e.target.value })}
+                              placeholder="Leave empty for dynamic QR"
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Paytm Checkout Instructions</label>
+                          <input
+                            type="text"
+                            value={panelSettings.paytmInstructions || ''}
+                            onChange={e => setPanelSettings({ ...panelSettings, paytmInstructions: e.target.value })}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 flex flex-col items-center text-center space-y-4">
+                        <span className="px-3 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-black uppercase tracking-wider">
+                          LIVE PAYTM QR PREVIEW
+                        </span>
+                        <div className="w-56 rounded-3xl p-4 bg-gradient-to-b from-[#002970] to-[#005bb5] border border-sky-400/30 shadow-2xl flex flex-col items-center">
+                          <div className="text-white font-black text-sm mb-2">pay<span className="text-[#00baf2]">tm</span></div>
+                          <div className="w-full bg-white rounded-2xl p-3 flex flex-col items-center">
+                            <div className="text-xs font-black text-gray-900 uppercase mb-2">{panelSettings.paytmMerchantName || 'SecureSMM Paytm'}</div>
+                            <img
+                              src={
+                                panelSettings.paytmQrUrl ||
+                                `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                  `upi://pay?pa=${panelSettings.paytmVpa || '8795005604@paytm'}&pn=${encodeURIComponent(
+                                    panelSettings.paytmMerchantName || 'SecureSMM Paytm'
+                                  )}&am=100.00&cu=INR`
+                                )}`
+                              }
+                              alt="Paytm QR Preview"
+                              className="w-32 h-32 object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="w-full mt-2 py-1.5 px-2 rounded-lg bg-sky-50 border border-sky-100 text-[9px] font-mono font-bold text-[#002970] break-all">
+                              {panelSettings.paytmVpa || '8795005604@paytm'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 5: GOOGLE PAY & ALL UPI */}
+                  {adminPaymentMethodTab === 'gpay_all_upi' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 space-y-5">
+                        {/* Google Pay */}
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">Google Pay Direct</h5>
+                              <p className="text-[11px] text-gray-400">GPay VPA &amp; dynamic checkout QR</p>
+                            </div>
+                            <select
+                              value={panelSettings.gpayStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, gpayStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Google Pay VPA</label>
+                              <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1 pl-3">
+                                <input
+                                  type="text"
+                                  value={panelSettings.gpayVpa || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, gpayVpa: e.target.value })}
+                                  className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyField(panelSettings.gpayVpa || '', 'gpay_vpa')}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  {copiedField === 'gpay_vpa' ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Merchant Display Name</label>
+                              <input
+                                type="text"
+                                value={panelSettings.gpayMerchantName || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, gpayMerchantName: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* All UPI Fallback / Universal */}
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                              <h5 className="text-sm font-black text-white">All UPI Apps (Universal QR)</h5>
+                              <p className="text-[11px] text-gray-400">Accepts BHIM, CRED, Amazon Pay, and all bank UPI apps</p>
+                            </div>
+                            <select
+                              value={panelSettings.allUpiStatus || 'enabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, allUpiStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Universal UPI VPA</label>
+                              <div className="flex items-center gap-2 bg-[#090d16] border border-white/10 rounded-xl p-1 pl-3">
+                                <input
+                                  type="text"
+                                  value={panelSettings.allUpiVpa || ''}
+                                  onChange={e => setPanelSettings({ ...panelSettings, allUpiVpa: e.target.value })}
+                                  className="flex-1 bg-transparent text-white text-xs font-mono focus:outline-none min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyField(panelSettings.allUpiVpa || '', 'all_upi_vpa')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  {copiedField === 'all_upi_vpa' ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Merchant Display Name</label>
+                              <input
+                                type="text"
+                                value={panelSettings.allUpiMerchantName || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, allUpiMerchantName: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Universal Instructions</label>
+                              <input
+                                type="text"
+                                value={panelSettings.allUpiInstructions || ''}
+                                onChange={e => setPanelSettings({ ...panelSettings, allUpiInstructions: e.target.value })}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 flex flex-col items-center text-center space-y-4">
+                        <span className="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                          GOOGLE PAY &amp; ALL UPI QR PREVIEW
+                        </span>
+                        <div className="p-4 bg-white rounded-2xl shadow-xl">
+                          <img
+                            src={
+                              panelSettings.gpayQrUrl ||
+                              `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                                `upi://pay?pa=${panelSettings.gpayVpa || panelSettings.allUpiVpa || '8795005604@okaxis'}&pn=${encodeURIComponent(
+                                  panelSettings.gpayMerchantName || panelSettings.allUpiMerchantName || 'SecureSMM'
+                                )}&am=100.00&cu=INR`
+                              )}`
+                            }
+                            alt="GPay & All UPI QR Preview"
+                            className="w-40 h-40 object-contain"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="w-full p-3 rounded-xl bg-[#090d16] border border-white/10 space-y-1 text-xs">
+                          <div className="text-gray-400">GPay VPA: <span className="font-mono text-white font-bold">{panelSettings.gpayVpa}</span></div>
+                          <div className="text-gray-400">All UPI VPA: <span className="font-mono text-emerald-300 font-bold">{panelSettings.allUpiVpa}</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 6: INSTANT UTR AUTO-CREDIT */}
+                  {adminPaymentMethodTab === 'utr_auto_credit' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center text-yellow-400">
+                              <Zap className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <h5 className="text-sm font-black text-white">Instant 12-Digit UTR Auto-Credit Engine</h5>
+                              <p className="text-[11px] text-gray-400">Duplicate blocking, anti-fake filter, and instant wallet settlement</p>
+                            </div>
+                          </div>
+                          <select
+                            value={panelSettings.utrAutoCreditStatus || 'enabled'}
+                            onChange={e => setPanelSettings({ ...panelSettings, utrAutoCreditStatus: e.target.value })}
+                            className="px-3 py-2 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                          >
+                            <option value="enabled" className="text-emerald-400">Enabled (Instant Auto-Credit)</option>
+                            <option value="disabled" className="text-amber-400">Manual Admin Approval Queue</option>
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Minimum Deposit (₹)</label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={panelSettings.minDeposit || '10'}
+                              onChange={e => setPanelSettings({ ...panelSettings, minDeposit: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono tabular-nums focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Maximum Single Deposit (₹)</label>
+                            <input
+                              type="number"
+                              min="10"
+                              value={panelSettings.maxDeposit || '50000'}
+                              onChange={e => setPanelSettings({ ...panelSettings, maxDeposit: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono tabular-nums focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                          <div className="p-3.5 rounded-xl bg-[#090d16] border border-white/10 space-y-1">
+                            <div className="font-bold text-emerald-400 flex items-center gap-1.5">
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>Server-Side Keys</span>
+                            </div>
+                            <p className="text-[11px] text-gray-400">Merchant tokens and secrets are stripped from public browser APIs.</p>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-[#090d16] border border-white/10 space-y-1">
+                            <div className="font-bold text-teal-400 flex items-center gap-1.5">
+                              <CheckCircle className="w-4 h-4" />
+                              <span>Anti-Duplicate UTR</span>
+                            </div>
+                            <p className="text-[11px] text-gray-400">Repeated, sequential, or already-used 12-digit UTRs are rejected automatically.</p>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-[#090d16] border border-white/10 space-y-1">
+                            <div className="font-bold text-amber-400 flex items-center gap-1.5">
+                              <Clock className="w-4 h-4" />
+                              <span>Audit Ledger</span>
+                            </div>
+                            <p className="text-[11px] text-gray-400">Full transaction audit history stays accessible in Payments Ledger.</p>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('payments')}
+                            className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-2 cursor-pointer"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            <span>Open Payments Ledger</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 space-y-4">
+                        <span className="px-3 py-1 rounded-full bg-yellow-500/15 border border-yellow-500/30 text-yellow-300 text-[10px] font-black uppercase tracking-wider">
+                          CHECKOUT UTR FLOW PREVIEW
+                        </span>
+                        <div className="p-4 rounded-xl bg-[#090d16] border border-white/10 space-y-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-gray-400">Deposit Limits</span>
+                            <span className="font-mono font-bold text-white tabular-nums">
+                              ₹{panelSettings.minDeposit || 10} – ₹{panelSettings.maxDeposit || 50000}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-gray-400">Verification Mode</span>
+                            <span className={`font-bold ${panelSettings.utrAutoCreditStatus === 'disabled' ? 'text-amber-400' : 'text-emerald-400'}`}>
+                              {panelSettings.utrAutoCreditStatus === 'disabled' ? 'Manual Approval Queue' : 'Instant 12-Digit Auto-Credit'}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-lg bg-[#0d131f] border border-white/5 text-[11px] text-gray-300 leading-relaxed">
+                            User scans active QR -&gt; Pays exact INR amount -&gt; Enters 12-digit UTR -&gt; Backend verifies &amp; credits balance atomically.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 7: BANK & GLOBAL GATEWAYS */}
+                  {adminPaymentMethodTab === 'bank_global' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-7 space-y-5">
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div className="flex items-center gap-2.5">
+                              <Building2 className="w-4 h-4 text-emerald-400" />
+                              <div>
+                                <h5 className="text-sm font-black text-white">Manual Bank Transfer &amp; Add Funds Notice</h5>
+                                <p className="text-[11px] text-gray-400">NEFT / IMPS / RTGS bank coordinates and deposit notice</p>
+                              </div>
+                            </div>
+                            <select
+                              value={panelSettings.inrManualStatus || 'disabled'}
+                              onChange={e => setPanelSettings({ ...panelSettings, inrManualStatus: e.target.value })}
+                              className="px-3 py-1.5 rounded-xl bg-[#090d16] border border-white/15 text-xs font-bold text-white cursor-pointer"
+                            >
+                              <option value="enabled">Enabled</option>
+                              <option value="disabled">Disabled</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Bank Account / IFSC Details</label>
+                            <textarea
+                              rows={3}
+                              placeholder="Bank: HDFC Bank&#10;A/C: 50100234567890&#10;IFSC: HDFC0001234&#10;Holder: SecureSMM Services"
+                              value={panelSettings.bankTransferInstructions || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, bankTransferInstructions: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs font-mono resize-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Add Funds Page Notice</label>
+                            <textarea
+                              rows={2}
+                              value={panelSettings.addFundPageContent || ''}
+                              onChange={e => setPanelSettings({ ...panelSettings, addFundPageContent: e.target.value })}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs resize-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="bg-[#0d131f] border border-white/10 rounded-2xl p-5 space-y-4">
+                          <h5 className="text-sm font-black text-white border-b border-white/10 pb-2">Global &amp; Card Gateways</h5>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Razorpay</label>
+                              <select
+                                value={panelSettings.razorpayStatus || 'disabled'}
+                                onChange={e => setPanelSettings({ ...panelSettings, razorpayStatus: e.target.value })}
+                                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              >
+                                <option value="enabled">Enabled</option>
+                                <option value="disabled">Disabled</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">Stripe (USD/Cards)</label>
+                              <select
+                                value={panelSettings.stripeStatus || 'disabled'}
+                                onChange={e => setPanelSettings({ ...panelSettings, stripeStatus: e.target.value })}
+                                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              >
+                                <option value="enabled">Enabled</option>
+                                <option value="disabled">Disabled</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5">PayPal</label>
+                              <select
+                                value={panelSettings.paypalStatus || 'disabled'}
+                                onChange={e => setPanelSettings({ ...panelSettings, paypalStatus: e.target.value })}
+                                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-white/10 text-white text-xs"
+                              >
+                                <option value="enabled">Enabled</option>
+                                <option value="disabled">Disabled</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-5 bg-[#0d131f] border border-white/10 rounded-2xl p-6 space-y-3">
+                        <span className="px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                          ACTIVE GATEWAY SUMMARY
+                        </span>
+                        <div className="space-y-2 text-xs pt-2">
+                          {[
+                            { name: 'BharatPe UPI', active: panelSettings.bharatpeStatus === 'linked' },
+                            { name: 'PhonePe UPI (QR 1)', active: panelSettings.phonepeStatus !== 'disabled' },
+                            { name: 'PhonePe Bonus (QR 2)', active: panelSettings.phonepeBonusStatus !== 'disabled' },
+                            { name: 'Paytm UPI', active: panelSettings.paytmStatus !== 'disabled' },
+                            { name: 'Google Pay', active: panelSettings.gpayStatus !== 'disabled' },
+                            { name: 'Crypto (Heleket / Binance)', active: panelSettings.cryptoStatus !== 'disabled' || panelSettings.binanceStatus !== 'disabled' },
+                            { name: 'Manual Bank Transfer', active: panelSettings.inrManualStatus === 'enabled' },
+                          ].map(item => (
+                            <div key={item.name} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-white/5">
+                              <span className="text-gray-300 font-semibold">{item.name}</span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                item.active ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-500/15 text-gray-400'
+                              }`}>
+                                {item.active ? 'Active' : 'Disabled'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -7057,593 +8140,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                 </div>
               </div>
 
-              {/* Box: Active Payment Gateways & Verification Policy */}
-              <div className="glass-card p-6 rounded-2xl border border-purple-500/20 bg-gradient-to-r from-purple-950/20 via-teal-950/20 to-emerald-950/20 space-y-4 lg:col-span-2 animate-in fade-in duration-300">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2.5 bg-gradient-to-tr from-purple-600 to-teal-600 text-white rounded-xl shadow-md">
-                      <CreditCard className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-black text-white flex items-center space-x-2">
-                        <span>Active Payment Gateways: PhonePe QR & BharatPe UPI</span>
-                        <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold uppercase">
-                          Automated 12-Digit UTR
-                        </span>
-                      </h4>
-                      <p className="text-[11px] text-gray-400 mt-0.5">
-                        Users deposit by scanning the dynamically generated PhonePe QR or BharatPe QR, and submit the 12-digit UTR from the payment receipt for instant automated balance credit.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('payments')}
-                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-all shadow-lg shadow-purple-600/30 flex items-center space-x-2 cursor-pointer self-start sm:self-auto"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>View Payments Ledger</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#0b101f]/80 border border-white/5 space-y-1">
-                    <div className="flex items-center space-x-1.5 text-teal-400 font-bold">
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Security & Storage</span>
-                    </div>
-                    <p className="text-[11px] text-gray-400">
-                      BharatPe Merchant ID & Token are securely stored server-side in <code className="text-teal-300 font-mono">.env</code> and never exposed in the browser frontend.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[#0b101f]/80 border border-white/5 space-y-1">
-                    <div className="flex items-center space-x-1.5 text-emerald-400 font-bold">
-                      <CheckCircle className="w-4 h-4" />
-                      <span>Official API Verification</span>
-                    </div>
-                    <p className="text-[11px] text-gray-400">
-                      Every deposit transaction is verified against the official BharatPe merchant API before crediting wallet balance. Duplicate credits are prevented.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[#0b101f]/80 border border-white/5 space-y-1">
-                    <div className="flex items-center space-x-1.5 text-amber-400 font-bold">
-                      <Clock className="w-4 h-4" />
-                      <span>Audit & Status Tracking</span>
-                    </div>
-                    <p className="text-[11px] text-gray-400">
-                      Track and manage all transaction statuses (Pending, Success, Failed, Cancelled) in real time from the BharatPe Payments Ledger.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Box: BharatPe Gateway Account OTP Linking */}
-              <div className="glass-card p-6 rounded-2xl border border-white/5 space-y-6 lg:col-span-2 animate-in fade-in duration-300">
-                <div className="flex items-center justify-between border-b border-white/5 pb-3">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-pink-500/10 text-pink-400 rounded-lg">
-                      <Smartphone className="w-5 h-5 animate-pulse" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-white">BharatPe UPI Dynamic QR Account Linking</h4>
-                      <p className="text-[11px] text-gray-400 mt-0.5">Link your BharatPe merchant account via registered mobile number and OTP verification, or configure manually.</p>
-                    </div>
-                  </div>
-                </div>
-
-                {panelSettings.bharatpeStatus === 'linked' ? (
-                  // Linked View (Fully Editable & Direct Modification Allowed!)
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-gradient-to-r from-emerald-950/10 to-blue-950/10 p-5 rounded-2xl border border-emerald-500/10 relative overflow-hidden">
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2">
-                          <span className="flex h-2.5 w-2.5 relative">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                          </span>
-                          <span className="text-xs font-bold text-emerald-400 uppercase tracking-widest font-mono">Gateway Active & Linked</span>
-                        </div>
-
-                        <div className="flex items-center space-x-2 bg-[#0b101f]/80 px-2.5 py-1 rounded-lg border border-white/5">
-                          <span className="text-[10px] uppercase font-bold text-gray-400">Gateway:</span>
-                          <select
-                            value={panelSettings.bharatpeStatus || 'linked'}
-                            onChange={e => setPanelSettings({ ...panelSettings, bharatpeStatus: e.target.value })}
-                            className="px-1.5 py-0.5 rounded bg-transparent text-xs font-bold text-white focus:outline-none focus:border-pink-500 cursor-pointer"
-                          >
-                            <option value="linked" className="bg-[#0b101f] text-emerald-400">Enabled (Active)</option>
-                            <option value="unlinked" className="bg-[#0b101f] text-red-400">Disabled (Inactive)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="space-y-3.5 text-xs">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">BharatPe Merchant ID</label>
-                              <span className="text-[9px] font-bold text-teal-400 bg-teal-500/10 px-1.5 py-0.2 rounded border border-teal-500/20">Active</span>
-                            </div>
-                            <input
-                              type="text"
-                              value={panelSettings.bharatpeMerchantId || '64225077'}
-                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeMerchantId: e.target.value })}
-                              placeholder="64225077"
-                              className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-teal-500/30 text-teal-300 text-xs focus:outline-none focus:border-teal-500 transition-colors font-mono font-bold"
-                            />
-                          </div>
-
-                          <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">BharatPe API Token</label>
-                              <span className="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">Authenticated</span>
-                            </div>
-                            <input
-                              type="password"
-                              value={panelSettings.bharatpeToken || '87bc04ed970a476cb113dd7dd6108bc0'}
-                              onChange={e => setPanelSettings({ ...panelSettings, bharatpeToken: e.target.value })}
-                              placeholder="87bc04ed970a476cb113dd7dd6108bc0"
-                              className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-emerald-500/30 text-emerald-300 text-xs focus:outline-none focus:border-emerald-500 transition-colors font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">Merchant Display Name</label>
-                          <input
-                            type="text"
-                            value={panelSettings.bharatpeMerchantName || ''}
-                            onChange={e => setPanelSettings({ ...panelSettings, bharatpeMerchantName: e.target.value })}
-                            placeholder="BharatPe Merchant"
-                            className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">Registered Mobile (+91)</label>
-                          <input
-                            type="text"
-                            maxLength={10}
-                            value={panelSettings.bharatpePhone || ''}
-                            onChange={e => setPanelSettings({ ...panelSettings, bharatpePhone: e.target.value.replace(/\D/g, '') })}
-                            placeholder="8795005604"
-                            className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors font-mono"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1.5">Linked UPI ID (VPA) for Dynamic Payments</label>
-                          <input
-                            type="text"
-                            value={panelSettings.bharatpeVpa || ''}
-                            onChange={e => setPanelSettings({ ...panelSettings, bharatpeVpa: e.target.value })}
-                            placeholder="BHARATPE2H0D0Q1Y4T29351@unitype"
-                            className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors font-mono text-purple-400 font-bold"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-white/5 space-y-2.5">
-                        <p className="text-[10px] text-gray-500 leading-relaxed">
-                          Need to make changes? Modify any details above and click <strong>"Save QR Customizations"</strong> to persist updates instantly, or disconnect to start over.
-                        </p>
-                        
-                        <div className="flex items-center space-x-3">
-                          <button
-                            type="button"
-                            onClick={handleSaveBharatpeSettings}
-                            disabled={bpLoading}
-                            className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold text-white transition-all disabled:opacity-40 flex items-center space-x-2 animate-in fade-in duration-300"
-                          >
-                            {bpLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                            <span>Save QR Customizations</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={handleUnlinkBharatpe}
-                            disabled={bpLoading}
-                            className="px-3.5 py-2 bg-red-600/10 hover:bg-red-600/20 text-red-400 rounded-xl text-xs font-bold border border-red-500/20 transition-all flex items-center space-x-1"
-                          >
-                            <span>Disconnect Account</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* QR Standee Visualization */}
-                    <div className="flex flex-col items-center justify-center p-4 bg-white/[0.02] border border-white/5 rounded-2xl relative">
-                      {/* High fidelity BharatPe Standee Preview */}
-                      <div className="w-56 rounded-[2rem] p-3.5 border border-[#02a08b]/30 shadow-2xl relative overflow-hidden flex flex-col items-center select-none" style={{ background: 'linear-gradient(171deg, #f26c5f 63%, #017f6e 63%)' }}>
-                        {/* Top area of standee: BharatPe Branding */}
-                        <div className="w-full text-center mb-3 pt-1">
-                          <div className="text-white text-[8px] tracking-[0.15em] uppercase font-bold text-center leading-none opacity-90 drop-shadow-sm mb-1">
-                            Hai Yakeen
-                          </div>
-                          <div className="flex items-center justify-center space-x-1">
-                            {/* Beautiful high-fidelity BharatPe circle logo */}
-                            <span className="w-4 h-4 rounded-full bg-[#35cac0] flex items-center justify-center shadow-sm relative">
-                              <span className="w-2 h-2 rounded-full border-[1.5px] border-white border-t-transparent border-l-transparent transform -rotate-45 -translate-y-[0.5px]"></span>
-                            </span>
-                            <span className="text-white text-sm font-extrabold tracking-tight drop-shadow-sm leading-none flex items-center">
-                              <span>Bharat</span>
-                              <span className="font-light opacity-95">Pe</span>
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Central White Payment Info Card */}
-                        <div className="w-full bg-white rounded-[1.25rem] p-3 flex flex-col items-center shadow-lg border border-white/10 z-10">
-                          {/* Merchant Name */}
-                          <div className="text-center font-extrabold text-sm text-gray-950 tracking-wider uppercase mb-2 mt-0.5 leading-none">
-                            {panelSettings.bharatpeMerchantName || 'PRIYA'}
-                          </div>
-
-                          {/* QR Code Container with subtle grey border */}
-                          <div className="w-32 h-32 border border-gray-100 rounded-xl p-1.5 flex items-center justify-center bg-white relative shadow-sm overflow-hidden">
-                            {/* Dynamic QR image preview */}
-                            <img
-                              src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                                `upi://pay?pa=${panelSettings.bharatpeVpa || 'BHARATPE2H0D0Q1Y4T29351@unitype'}&pn=${encodeURIComponent(
-                                  panelSettings.bharatpeMerchantName || 'PRIYA'
-                                )}&am=100.00&cu=INR&tn=SMMPreview&mc=0000&mode=02&purpose=00`
-                              )}`}
-                              alt="BharatPe QR Code Preview"
-                              className="w-full h-full object-contain"
-                              referrerPolicy="no-referrer"
-                            />
-                            {/* High fidelity BharatPe Logo Overlay in the center of the QR code */}
-                            <div className="absolute inset-0 m-auto w-8 h-8 bg-white rounded-full flex items-center justify-center p-[1.5px] shadow-md border border-gray-100">
-                              <div className="w-full h-full rounded-full bg-[#35cac0] flex items-center justify-center relative overflow-hidden">
-                                <div className="flex flex-col space-y-[1px] w-4 transform rotate-[15deg] items-center">
-                                  <div className="w-3.5 h-[1.5px] bg-[#eb5e52] rounded-full"></div>
-                                  <div className="w-3.5 h-[1.5px] bg-[#003831] rounded-full"></div>
-                                  <div className="w-3.5 h-[1.5px] bg-white rounded-full"></div>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* UPI ID / VPA Pill exactly like the image */}
-                          <div className="w-full py-2 px-2 rounded-lg bg-[#F8F9FA] border border-gray-200/60 flex items-center justify-center space-x-1.5 mt-2.5 shadow-inner">
-                            {/* Dynamic UPI Tricolor Triangle Badge */}
-                            <span className="flex-shrink-0 w-3 h-3 rounded-full bg-white shadow-sm border border-gray-100 flex items-center justify-center overflow-hidden">
-                              <span className="w-0 h-0 border-t-[4px] border-t-amber-500 border-l-[4px] border-l-emerald-500 border-r-[4px] border-r-transparent border-b-[4px] border-b-transparent transform rotate-[45deg] -translate-x-[0.5px]"></span>
-                            </span>
-                            <span className="text-[8px] font-extrabold text-[#0D233A] font-mono tracking-wide break-all text-center select-all leading-none">
-                              {panelSettings.bharatpeVpa || 'BHARATPE2H0D0Q1Y4T29351@unitype'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* BHIM UPI Bottom Footer section */}
-                        <div className="w-full pt-3 flex flex-col items-center">
-                          <div className="flex items-center space-x-1.5 justify-center mb-0.5">
-                            <span className="text-white text-base font-black tracking-widest italic font-sans drop-shadow-sm">BHIM</span>
-                            <span className="text-white/60 text-sm font-light leading-none">❯</span>
-                            <span className="text-white text-base font-black tracking-widest italic font-sans drop-shadow-sm">UPI</span>
-                          </div>
-                          <div className="text-[5.5px] text-white/70 tracking-[0.18em] font-extrabold uppercase leading-none text-center mb-3">
-                            BHARAT INTERFACE FOR MONEY <span className="mx-0.5 text-white/30">•</span> UNIFIED PAYMENTS INTERFACE
-                          </div>
-                          
-                          <div className="text-[8px] text-white/95 font-medium mb-1">
-                            Pay with any UPI app
-                          </div>
-
-                          {/* Circular Payment App Logos */}
-                          <div className="flex items-center justify-center space-x-2 pb-1">
-                            <div className="w-5 h-5 rounded-full bg-white flex items-center justify-center shadow-sm border border-white/10 font-bold text-[6px] text-[#002E6E] leading-none">paytm</div>
-                            <div className="w-5 h-5 rounded-full bg-white flex items-center justify-center shadow-sm border border-white/10 font-bold text-[6px] text-[#1E88E5] leading-none">G Pay</div>
-                            <div className="w-5 h-5 rounded-full bg-[#5f259f] flex items-center justify-center shadow-sm border border-white/10 font-bold text-[10px] text-white leading-none">पे</div>
-                          </div>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-gray-500 mt-3 text-center leading-relaxed">
-                        Live dynamic QR payload is generated per transaction on Checkout.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  // Multi-Step Setup Wizard
-                  <div className="space-y-5 bg-white/[0.01] p-6 rounded-2xl border border-white/5 relative overflow-hidden min-h-[220px]">
-                    {bpLoading && (
-                      <div className="absolute inset-0 bg-[#070b14]/95 z-20 flex flex-col items-center justify-center space-y-3 animate-in fade-in duration-200">
-                        <RefreshCw className="w-8 h-8 text-pink-500 animate-spin" />
-                        <div className="text-xs font-bold text-white tracking-wide">Processing Secure Link request...</div>
-                        <div className="text-[10px] text-gray-400">Communicating with BharatPe Settlement APIs</div>
-                      </div>
-                    )}
-
-                    {setupStep === 'intro' && (
-                      <div className="space-y-5 animate-in fade-in duration-300">
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 bg-pink-500/[0.03] p-5 rounded-xl border border-pink-500/10">
-                          <div className="space-y-1.5 max-w-lg">
-                            <span className="px-2 py-0.5 rounded bg-pink-500/10 text-pink-400 text-[10px] font-bold uppercase tracking-wider">Dynamic QR Settlements</span>
-                            <h5 className="text-sm font-bold text-white">Automate SMM Client Payments with BharatPe</h5>
-                            <p className="text-xs text-gray-400 leading-relaxed">
-                              Enable direct UPI transfers from any client device into your bank account. The system automatically reconciles 12-digit transaction UTR codes in real time to auto-credit fund balances.
-                            </p>
-                          </div>
-                          <div className="flex-shrink-0 flex items-center justify-center">
-                            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-pink-500/20 to-blue-500/20 flex items-center justify-center border border-white/10 shadow-lg">
-                              <QrCode className="w-8 h-8 text-pink-400" />
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <div className="p-3 bg-white/[0.01] rounded-xl border border-white/5 space-y-1">
-                            <div className="text-xs font-bold text-white">0% Fees</div>
-                            <div className="text-[10px] text-gray-400">Direct peer-to-peer bank settlement via standard UPI channels.</div>
-                          </div>
-                          <div className="p-3 bg-white/[0.01] rounded-xl border border-white/5 space-y-1">
-                            <div className="text-xs font-bold text-white">Auto Reconciliation</div>
-                            <div className="text-[10px] text-gray-400">Users enter UTR codes to verify payment receipts instantly.</div>
-                          </div>
-                          <div className="p-3 bg-white/[0.01] rounded-xl border border-white/5 space-y-1">
-                            <div className="text-xs font-bold text-white">Interactive Checkout</div>
-                            <div className="text-[10px] text-gray-400">Elegant dynamic QR codes are rendered based on user-entered amounts.</div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-3 items-center pt-2">
-                          <button
-                            type="button"
-                            onClick={() => setSetupStep('mobile')}
-                            className="px-6 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold text-white transition-all flex items-center space-x-2 shadow-lg hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                          >
-                            <Smartphone className="w-4 h-4" />
-                            <span>Connect BharatPe QR (via Phone OTP)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setShowSmsGatewayConfig(!showSmsGatewayConfig)}
-                            className="px-4 py-3 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-semibold transition-all border border-white/5 flex items-center space-x-2 cursor-pointer"
-                          >
-                            <Settings className="w-3.5 h-3.5 text-pink-400" />
-                            <span>SMS Gateway Config</span>
-                          </button>
-                        </div>
-
-                        {/* Expandable SMS Gateway Configuration */}
-                        {showSmsGatewayConfig && (
-                          <div className="p-4 bg-black/40 border border-white/10 rounded-2xl space-y-3 mt-3 animate-in fade-in duration-200">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-white flex items-center space-x-2">
-                                <Smartphone className="w-3.5 h-3.5 text-pink-400" />
-                                <span>SMS Delivery Gateway Credentials (Fast2SMS / 2Factor)</span>
-                              </span>
-                              <span className="text-[10px] text-gray-400">Phone SMS Dispatch</span>
-                            </div>
-                            <p className="text-[11px] text-gray-400">
-                              To receive OTPs directly on your mobile phone, enter your Fast2SMS or 2Factor API Key below. You can also configure <code className="text-pink-400">FAST2SMS_API_KEY</code> in Vercel Environment Variables.
-                            </p>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                              <div>
-                                <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">Fast2SMS API Key</label>
-                                <input
-                                  type="password"
-                                  placeholder="Enter Fast2SMS API Key"
-                                  value={panelSettings.fast2smsApiKey || ''}
-                                  onChange={e => setPanelSettings({ ...panelSettings, fast2smsApiKey: e.target.value })}
-                                  className="w-full px-3 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-pink-500"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">2Factor API Key (Optional)</label>
-                                <input
-                                  type="password"
-                                  placeholder="Enter 2Factor API Key"
-                                  value={panelSettings.twoFactorApiKey || ''}
-                                  onChange={e => setPanelSettings({ ...panelSettings, twoFactorApiKey: e.target.value })}
-                                  className="w-full px-3 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-pink-500"
-                                />
-                              </div>
-                            </div>
-                            <div className="flex justify-end pt-1">
-                              <button
-                                type="button"
-                                onClick={handleSaveSettings}
-                                className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center space-x-1.5 cursor-pointer"
-                              >
-                                <Save className="w-3.5 h-3.5" />
-                                <span>Save SMS Gateway Keys</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {setupStep === 'mobile' && (
-                      <div className="space-y-4 animate-in fade-in duration-300">
-                        <div className="p-3 bg-blue-500/5 border border-blue-500/10 text-xs text-blue-300 rounded-xl flex items-start space-x-2.5 leading-relaxed">
-                          <AlertCircle className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
-                          <span>Link your BharatPe merchant account securely. Enter your 10-digit mobile number to receive a verification OTP via phone SMS.</span>
-                        </div>
-
-                        <div className="max-w-md">
-                          <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Registered Mobile (10-Digit)</label>
-                          <div className="relative">
-                            <span className="absolute left-3.5 top-3 text-xs font-bold font-mono text-gray-500">+91</span>
-                            <input
-                              type="text"
-                              maxLength={10}
-                              placeholder="8795005604"
-                              value={bharatpePhone}
-                              onChange={e => setBharatpePhone(e.target.value.replace(/\D/g, ''))}
-                              className="w-full pl-12 pr-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-3 items-center pt-2">
-                          <button
-                            type="button"
-                            onClick={handleRequestBharatpeOtp}
-                            disabled={bpLoading || bharatpePhone.length < 10}
-                            className="px-5 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold text-white transition-all disabled:opacity-40 flex items-center space-x-2 shadow-lg cursor-pointer"
-                          >
-                            {bpLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                            <span>Send Verification OTP to Phone</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setShowSmsGatewayConfig(!showSmsGatewayConfig)}
-                            className="px-4 py-3 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-semibold transition-all border border-white/5 flex items-center space-x-1.5 cursor-pointer"
-                          >
-                            <Settings className="w-3.5 h-3.5 text-pink-400" />
-                            <span>SMS Gateway Config</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSetupStep('intro')}
-                            className="px-4 py-3 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-semibold transition-all border border-white/5 cursor-pointer"
-                          >
-                            Back
-                          </button>
-                        </div>
-
-                        {/* Inline SMS Gateway Config when on mobile step */}
-                        {showSmsGatewayConfig && (
-                          <div className="p-4 bg-black/40 border border-white/10 rounded-2xl space-y-3 mt-3 animate-in fade-in duration-200">
-                            <span className="text-xs font-bold text-white flex items-center space-x-2">
-                              <Smartphone className="w-3.5 h-3.5 text-pink-400" />
-                              <span>SMS Gateway API Keys</span>
-                            </span>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                              <div>
-                                <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">Fast2SMS API Key</label>
-                                <input
-                                  type="password"
-                                  placeholder="Enter Fast2SMS API Key"
-                                  value={panelSettings.fast2smsApiKey || ''}
-                                  onChange={e => setPanelSettings({ ...panelSettings, fast2smsApiKey: e.target.value })}
-                                  className="w-full px-3 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-pink-500"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">2Factor API Key (Optional)</label>
-                                <input
-                                  type="password"
-                                  placeholder="Enter 2Factor API Key"
-                                  value={panelSettings.twoFactorApiKey || ''}
-                                  onChange={e => setPanelSettings({ ...panelSettings, twoFactorApiKey: e.target.value })}
-                                  className="w-full px-3 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-pink-500"
-                                />
-                              </div>
-                            </div>
-                            <div className="flex justify-end pt-1">
-                              <button
-                                type="button"
-                                onClick={handleSaveSettings}
-                                className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center space-x-1.5 cursor-pointer"
-                              >
-                                <Save className="w-3.5 h-3.5" />
-                                <span>Save Keys</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {setupStep === 'otp' && (
-                      <div className="space-y-5 max-w-xl animate-in fade-in duration-300">
-                        <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 text-xs rounded-2xl space-y-1.5 leading-relaxed">
-                          <div className="font-bold text-emerald-400 flex items-center space-x-2 text-sm">
-                            <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                            <span>OTP Dispatched via SMS to +91 {bharatpePhone}</span>
-                          </div>
-                          <p className="text-gray-300 text-xs">
-                            A 6-digit verification code has been sent directly to your phone via SMS. Please check your SMS inbox on your mobile phone and enter the code below.
-                          </p>
-                          <p className="text-amber-400/90 text-[11px]">
-                            ⚠️ Note: Arbitrary or random 6-digit codes will be rejected. Only the code sent to your phone can activate the BharatPe merchant QR.
-                          </p>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="md:col-span-2">
-                            <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Enter 6-Digit Verification OTP (From Phone SMS)</label>
-                            <input
-                              type="text"
-                              maxLength={6}
-                              placeholder="______"
-                              value={bharatpeOTP}
-                              onChange={e => setBharatpeOTP(e.target.value.replace(/\D/g, ''))}
-                              className="w-full max-w-[220px] text-center tracking-[0.5em] px-4 py-3.5 rounded-xl bg-[#0b101f] border border-white/20 text-white text-xl font-black focus:outline-none focus:border-pink-500 transition-colors font-mono placeholder:text-gray-600"
-                            />
-                            <p className="text-[11px] text-gray-400 mt-1.5">
-                              Enter the exact 6-digit code received on your mobile device.
-                            </p>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Merchant Display Name (Optional)</label>
-                            <input
-                              type="text"
-                              placeholder="My SecureSMM QR"
-                              value={bharatpeMerchantName}
-                              onChange={e => setBharatpeMerchantName(e.target.value)}
-                              className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">Custom VPA / UPI ID (Optional)</label>
-                            <input
-                              type="text"
-                              placeholder="BHARATPE2H0D0Q1Y4T29351@unitype"
-                              value={bharatpeVpa}
-                              onChange={e => setBharatpeVpa(e.target.value)}
-                              className="w-full px-4 py-3 rounded-xl bg-[#0b101f] border border-white/10 text-white text-xs focus:outline-none focus:border-pink-500 transition-colors font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 pt-2">
-                          <button
-                            type="button"
-                            onClick={handleVerifyBharatpeOtp}
-                            disabled={bpLoading || bharatpeOTP.length < 6}
-                            className="px-6 py-3.5 rounded-xl bg-green-600 hover:bg-green-500 text-xs font-bold text-white transition-all disabled:opacity-40 flex items-center space-x-2 shadow-lg cursor-pointer"
-                          >
-                            {bpLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                            <span>Verify & Link QR Code</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={handleRequestBharatpeOtp}
-                            disabled={bpLoading}
-                            className="px-4 py-3.5 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-semibold transition-all border border-white/10 flex items-center space-x-1.5 cursor-pointer"
-                            title="Resend SMS to phone"
-                          >
-                            <RefreshCw className={`w-3.5 h-3.5 ${bpLoading ? 'animate-spin' : ''}`} />
-                            <span>Resend SMS</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => { setOtpRequested(false); setBharatpeOTP(''); setSetupStep('mobile'); }}
-                            className="px-4 py-3.5 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-semibold transition-all border border-white/5 cursor-pointer"
-                          >
-                            Change Mobile / Back
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              {/* Payment configuration unified inside All-in-One Payment Manager above */}
 
               {/* Box 4: Advanced Operational Tuning */}
               <div className="glass-card p-6 rounded-2xl border border-white/5 space-y-6 lg:col-span-2">

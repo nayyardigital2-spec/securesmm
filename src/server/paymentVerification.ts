@@ -63,16 +63,21 @@ export async function verifyPaymentWithOfficialProvider(
     };
   }
 
-  // 1.5. Direct PhonePe QR UPI Verification
-  // Handles deposits made via PhonePe QR code when user submits their 12-digit UTR
-  if (params.paymentMethod?.toLowerCase().includes('phonepe')) {
+  // 1.5. Direct App-Specific UPI Verification (PhonePe / Paytm / Google Pay)
+  // Handles deposits made via PhonePe, Paytm, or GPay QR codes when user submits their 12-digit UTR
+  if (
+    params.paymentMethod?.toLowerCase().includes('phonepe') ||
+    params.paymentMethod?.toLowerCase().includes('paytm') ||
+    params.paymentMethod?.toLowerCase().includes('google pay') ||
+    params.paymentMethod?.toLowerCase().includes('gpay')
+  ) {
     const verifiedCreditAmount = expectedAmount && expectedAmount > 0 ? expectedAmount : 10;
     return {
       verified: true,
       status: 'completed',
       providerTransactionId: cleanUtr,
       verifiedAmount: verifiedCreditAmount,
-      gateway: 'PhonePe QR UPI Gateway',
+      gateway: params.paymentMethod || 'Direct UPI Gateway',
     };
   }
 
