@@ -19,8 +19,12 @@ const ADMIN_EMAILS = ['upyashi3114@gmail.com', 'bhattg805@gmail.com'];
 function isSuperAdminUser(u: any, fallbackAdminEmail = 'upyashi3114@gmail.com'): boolean {
   if (!u) return false;
   const norm = (u.email || '').toLowerCase().trim();
+  const extraAdmins = (fallbackAdminEmail || '')
+    .split(',')
+    .map((e) => e.toLowerCase().trim())
+    .filter(Boolean);
   return (
-    norm === fallbackAdminEmail ||
+    extraAdmins.includes(norm) ||
     ADMIN_EMAILS.includes(norm) ||
     u.role === 'admin'
   );
@@ -44,8 +48,17 @@ function executeScripts(parent: HTMLElement) {
 
 function AppContent() {
   const { firebaseUser, user, token, loading, login, logout, refreshProfile, loginAsUser } = useAuth();
+  const [publicSettings, setPublicSettings] = useState<any>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const stored = localStorage.getItem('securesmm_public_settings') || localStorage.getItem('trustysmm_public_settings') || localStorage.getItem('trustsysmm_public_settings');
+      return stored ? JSON.parse(stored) : {};
+    } catch {
+      return {};
+    }
+  });
+  const adminEmail = publicSettings?.adminEmail || 'upyashi3114@gmail.com';
   const [viewMode, setViewMode] = useState<'homepage' | 'dashboard'>('homepage');
-  const adminEmail = 'upyashi3114@gmail.com';
 
   // Synchronously initialize adminActive from storage or cached user to prevent brief dashboard flashes
   const [adminActive, setAdminActive] = useState<boolean>(() => {
@@ -61,16 +74,6 @@ function AppContent() {
       return false;
     }
     return false;
-  });
-
-  const [publicSettings, setPublicSettings] = useState<any>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const stored = localStorage.getItem('securesmm_public_settings') || localStorage.getItem('trustysmm_public_settings') || localStorage.getItem('trustsysmm_public_settings');
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
   });
 
   const handleToggleAdmin = (active: boolean) => {

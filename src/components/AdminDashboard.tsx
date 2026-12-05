@@ -72,6 +72,7 @@ import { User, Category, Service, Order, Ticket as TicketType, Coupon, Announcem
 import { AnimatedLogo } from './AnimatedLogo.tsx';
 import { PRESET_ICONS, getCategoryIcon } from '../lib/icons.tsx';
 import { BharatPePaymentsLedger } from './BharatPePaymentsLedger.tsx';
+import { fetchPublicSettings, invalidateClientCatalogCache } from '../lib/api.ts';
 
 interface AdminDashboardProps {
   token: string;
@@ -199,11 +200,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
       });
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        setImporterServices(data);
+        setImporterServices(Array.isArray(data) ? data : []);
       } else {
-        setImporterError(data.error || 'Failed to fetch provider services.');
+        setImporterError(data?.error || 'Failed to fetch provider services.');
       }
     } catch (err: any) {
       setImporterError(err.message || 'Error loading services.');
@@ -234,14 +235,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           priceMultiplier: parseFloat(priceMultiplier) || 1.0,
         }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await parseApiResponse(res);
+      if (res.ok && data?.success) {
         showSuccess(`Successfully imported ${data.count} services!`);
         setSelectedImporterServiceIds(new Set());
-        // Refresh SMM services list
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        showError(data.error || 'Failed to import services.');
+        showError(data?.error || 'Failed to import services.');
       }
     } catch (err: any) {
       showError(err.message || 'Error during import.');
@@ -334,12 +335,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
       });
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       if (res.ok && Array.isArray(data)) {
         setSyncPreviewServices(data);
         showSuccess(`Loaded ${data.length} services from provider inventory!`);
       } else {
-        setPreviewError(data.error || 'Failed to retrieve provider services.');
+        setPreviewError(data?.error || 'Failed to retrieve provider services.');
       }
     } catch (err: any) {
       setPreviewError(err.message || 'Network error connecting to provider API.');
@@ -387,15 +388,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           priceMultiplier,
         }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await parseApiResponse(res);
+      if (res.ok && data?.success) {
         showSuccess(`Added "${targetService.name}" to catalog with +${markup}% profit markup!`);
+        invalidateClientCatalogCache();
         fetch('/api/admin/services', { headers: { Authorization: `Bearer ${token}` } })
           .then((r) => r.ok && r.json())
-          .then((data) => data && setServices(data))
+          .then((servicesData) => servicesData && setServices(servicesData))
           .catch(() => {});
       } else {
-        showError(data.error || 'Failed to add service to catalog.');
+        showError(data?.error || 'Failed to add service to catalog.');
       }
     } catch (err: any) {
       showError(err.message || 'Error adding service to catalog.');
@@ -430,8 +432,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           selectedServiceIds: syncScope === 'selected' ? Array.from(selectedSyncServiceIds) : null,
         }),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await parseApiResponse(res);
+      if (res.ok && data?.success) {
         setSyncResult({
           addedCount: data.addedCount,
           updatedCount: data.updatedCount,
@@ -439,9 +441,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           totalProcessed: data.totalProcessed,
         });
         showSuccess('Manual seller sync executed successfully!');
-        fetchAdminData(); // refresh main database catalog in stats and services
+        invalidateClientCatalogCache();
+        fetchAdminData();
       } else {
-        showError(data.error || 'Failed to run sync process.');
+        showError(data?.error || 'Failed to run sync process.');
       }
     } catch (err: any) {
       showError(err.message || 'Error occurred during sync.');
@@ -665,6 +668,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     }
   }, [activeTab, token]);
 
+  // Periodic 10s live cron status polling on providers/orders tabs
+  useEffect(() => {
+    if ((activeTab === 'providers' || activeTab === 'orders') && token) {
+      const interval = setInterval(() => {
+        fetchCronStatus();
+      }, 10000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, token]);
+
   const fetchAdminData = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
@@ -776,14 +789,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
     }
   };
 
+  const parseApiResponse = async (res: Response) => {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      try {
+        return await res.json();
+      } catch (_) {
+        return null;
+      }
+    }
+    const rawText = await res.text();
+    try {
+      return JSON.parse(rawText);
+    } catch (_) {
+      const preview = rawText.replace(/<[^>]*>?/gm, '').trim().slice(0, 180);
+      return { error: preview || `Server returned HTTP ${res.status}` };
+    }
+  };
+
+  const normalizeProviderUrlInput = (raw: string) => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    if (!/^https?:\/\//i.test(trimmed)) return `https://${trimmed}`;
+    return trimmed;
+  };
+
   const fetchCronStatus = async () => {
     try {
       const res = await fetch('/api/admin/cron/status', {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.cronState) {
+        const data = await parseApiResponse(res);
+        if (data?.success && data.cronState) {
           setCronState(data.cronState);
           setCronIntervalMinutes(String(Math.round(data.cronState.intervalMs / 1000 / 60 * 10) / 10));
         }
@@ -803,12 +841,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify({ active: !cronState?.isActive }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        const data = await res.json();
-        showSuccess(data.cronState?.isActive ? 'Automatic background SMM status sync enabled!' : 'Automatic background sync disabled.');
-        setCronState(data.cronState);
+        showSuccess(data?.cronState?.isActive ? 'Automatic background SMM status sync enabled!' : 'Automatic background sync disabled.');
+        if (data?.cronState) setCronState(data.cronState);
       } else {
-        showError('Failed to toggle background sync status.');
+        showError(data?.error || 'Failed to toggle background sync status.');
       }
     } catch (err) {
       showError('Network error toggling background sync.');
@@ -822,14 +860,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        showSuccess(`Automatic SMM sync triggered successfully! Processed orders count: ${data.cronState?.lastSyncedCount}`);
-        setCronState(data.cronState);
+        showSuccess(`Automatic SMM sync triggered successfully! Processed orders count: ${data?.cronState?.lastSyncedCount ?? 0}`);
+        if (data?.cronState) setCronState(data.cronState);
         fetchAdminData();
       } else {
-        showError(data.error || 'Failed to trigger SMM status sync.');
-        if (data.cronState) setCronState(data.cronState);
+        showError(data?.error || 'Failed to trigger SMM status sync.');
+        if (data?.cronState) setCronState(data.cronState);
       }
     } catch (err) {
       showError('Network error triggering background sync.');
@@ -840,6 +878,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
 
   const handleUpdateCronSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedMinutes = parseFloat(cronIntervalMinutes);
+    if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0.5) {
+      showError('Minimum interval is 0.5 minutes.');
+      return;
+    }
     setUpdatingCronSettings(true);
     try {
       const res = await fetch('/api/admin/cron/settings', {
@@ -848,14 +891,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ intervalMinutes: parseFloat(cronIntervalMinutes) }),
+        body: JSON.stringify({ intervalMinutes: parsedMinutes }),
       });
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        showSuccess(`Background sync interval updated to ${cronIntervalMinutes} minutes!`);
-        setCronState(data.cronState);
+        showSuccess(`Background sync interval updated to ${parsedMinutes} minutes!`);
+        if (data?.cronState) setCronState(data.cronState);
       } else {
-        showError(data.error || 'Failed to update cron interval.');
+        showError(data?.error || 'Failed to update cron interval.');
       }
     } catch (err) {
       showError('Network error updating sync interval.');
@@ -969,7 +1012,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   // Create Category
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCategory.trim()) return;
+    if (!newCategory.trim()) {
+      showError('Category name is required.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/admin/categories', {
@@ -979,18 +1025,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ 
-          name: newCategory,
+          name: newCategory.trim(),
           icon: newCategoryIcon || null,
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Category created successfully!');
         setNewCategory('');
         setNewCategoryIcon('');
+        invalidateClientCatalogCache();
         fetchAdminData();
+      } else {
+        showError(data?.error || 'Failed to create category.');
       }
-    } catch (err) {
-      showError('Failed to create category.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to create category.');
     } finally {
       setLoading(false);
     }
@@ -1009,22 +1059,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          name: editingCategoryName,
+          name: editingCategoryName.trim(),
           icon: editingCategoryIcon || null,
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Category updated successfully!');
         setEditingCategory(null);
         setEditingCategoryName('');
         setEditingCategoryIcon('');
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to update category.');
+        showError(data?.error || 'Failed to update category.');
       }
-    } catch (err) {
-      showError('Failed to update category.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to update category.');
     } finally {
       setLoading(false);
     }
@@ -1047,7 +1098,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify({
           categoryId: parseInt(newService.categoryId),
-          name: newService.name,
+          name: newService.name.trim(),
           description: newService.description,
           pricePerThousand: parseFloat(newService.price),
           minAmount: parseInt(newService.min),
@@ -1057,6 +1108,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           icon: newService.icon || null,
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Service added successfully!');
         setNewService({
@@ -1070,13 +1122,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           providerServiceId: '',
           icon: '',
         });
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to add service.');
+        showError(data?.error || 'Failed to add service.');
       }
-    } catch (err) {
-      showError('Failed to add service.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to add service.');
     } finally {
       setLoading(false);
     }
@@ -1094,16 +1146,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify(updatedFields),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Service updated successfully!');
         setSelectedServiceForEdit(null);
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to update service.');
+        showError(data?.error || 'Failed to update service.');
       }
-    } catch (err) {
-      showError('Error updating service.');
+    } catch (err: any) {
+      showError(err?.message || 'Error updating service.');
     } finally {
       setLoading(false);
     }
@@ -1117,15 +1170,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Service deleted.');
         setServiceIdToDelete(null);
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        showError('Failed to delete service.');
+        showError(data?.error || 'Failed to delete service.');
       }
-    } catch (err) {
-      showError('Error deleting service.');
+    } catch (err: any) {
+      showError(err?.message || 'Error deleting service.');
     } finally {
       setLoading(false);
     }
@@ -1139,15 +1194,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Category and all its services deleted successfully.');
         setCategoryIdToDelete(null);
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        showError('Failed to delete category.');
+        showError(data?.error || 'Failed to delete category.');
       }
-    } catch (err) {
-      showError('Error deleting category.');
+    } catch (err: any) {
+      showError(err?.message || 'Error deleting category.');
     } finally {
       setLoading(false);
     }
@@ -1162,14 +1219,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Entire catalog has been successfully cleared!');
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        showError('Failed to clear catalog.');
+        showError(data?.error || 'Failed to clear catalog.');
       }
-    } catch (err) {
-      showError('Error clearing catalog.');
+    } catch (err: any) {
+      showError(err?.message || 'Error clearing catalog.');
     } finally {
       setLoading(false);
     }
@@ -1188,25 +1247,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify({ ids: selectedCategoryIds }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess(`Successfully deleted ${selectedCategoryIds.length} selected categories.`);
         setSelectedCategoryIds([]);
         setShowBulkDeleteConfirm(false);
+        invalidateClientCatalogCache();
         fetchAdminData();
       } else {
-        const errData = await res.json();
-        showError(errData.error || 'Failed to bulk delete selected categories.');
+        showError(data?.error || 'Failed to bulk delete selected categories.');
       }
-    } catch (err) {
-      showError('Error bulk deleting selected categories.');
+    } catch (err: any) {
+      showError(err?.message || 'Error bulk deleting selected categories.');
     } finally {
       setLoading(false);
     }
   };
 
   // Save SMM Panel Settings
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault?.();
     setLoading(true);
     try {
       const res = await fetch('/api/admin/settings', {
@@ -1217,23 +1277,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify(panelSettings),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        const data = await res.json();
-        if (data.settings) {
-          setPanelSettings(data.settings);
+        if (data?.settings) {
+          setPanelSettings((prev: any) => ({ ...prev, ...data.settings }));
+        }
+        invalidateClientCatalogCache();
+        await fetchPublicSettings();
+        if (onRefreshProfile) {
+          onRefreshProfile();
         }
         showSuccess('Settings saved successfully!');
-        // Refresh site settings on next render
-        setTimeout(() => {
-          window.location.reload();
-        }, 1200);
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to update settings.');
+        showError(data?.error || 'Failed to update settings.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      showError('Error updating settings.');
+      showError(err?.message || 'Error updating settings.');
     } finally {
       setLoading(false);
     }
@@ -1369,18 +1429,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify(payload),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        const data = await res.json();
-        if (data.settings) {
-          setPanelSettings(data.settings);
+        if (data?.settings) {
+          setPanelSettings((prev: any) => ({ ...prev, ...data.settings }));
         }
+        await fetchPublicSettings();
         showSuccess('BharatPe QR customizations saved securely!');
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to save BharatPe changes.');
+        showError(data?.error || 'Failed to save BharatPe changes.');
       }
-    } catch (err) {
-      showError('Error saving customized settings.');
+    } catch (err: any) {
+      showError(err?.message || 'Error saving customized settings.');
     } finally {
       setBpLoading(false);
     }
@@ -1389,8 +1449,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   // Create API Provider
   const handleCreateProvider = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProvider.name || !newProvider.apiUrl || !newProvider.apiKey) {
-      showError('All fields are required.');
+    const cleanName = newProvider.name.trim();
+    const cleanUrl = normalizeProviderUrlInput(newProvider.apiUrl);
+    const cleanKey = newProvider.apiKey.trim();
+    if (!cleanName || !cleanUrl || !cleanKey) {
+      showError('Provider Name, API Endpoint URL, and API Key are all required.');
       return;
     }
     setLoading(true);
@@ -1401,18 +1464,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(newProvider),
+        body: JSON.stringify({ name: cleanName, apiUrl: cleanUrl, apiKey: cleanKey }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('SMM Provider registered successfully!');
         setNewProvider({ name: '', apiUrl: '', apiKey: '' });
-        fetchAdminData();
+        await fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to register provider.');
+        showError(data?.error || 'Failed to register provider.');
       }
-    } catch (err) {
-      showError('Failed to register provider.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to register provider.');
     } finally {
       setLoading(false);
     }
@@ -1422,6 +1485,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   const handleUpdateProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProviderForEdit) return;
+    const cleanName = (selectedProviderForEdit.name || '').trim();
+    const cleanUrl = normalizeProviderUrlInput(selectedProviderForEdit.apiUrl || '');
+    const cleanKey = (selectedProviderForEdit.apiKey || '').trim();
+    if (!cleanName || !cleanUrl) {
+      showError('Provider Name and API Endpoint URL are required.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`/api/admin/providers/${selectedProviderForEdit.id}`, {
@@ -1431,21 +1501,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          name: selectedProviderForEdit.name,
-          apiUrl: selectedProviderForEdit.apiUrl,
-          apiKey: selectedProviderForEdit.apiKey,
+          name: cleanName,
+          apiUrl: cleanUrl,
+          apiKey: cleanKey,
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Provider settings updated!');
         setSelectedProviderForEdit(null);
-        fetchAdminData();
+        await fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Failed to update provider.');
+        showError(data?.error || 'Failed to update provider.');
       }
-    } catch (err) {
-      showError('Failed to update provider.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to update provider.');
     } finally {
       setLoading(false);
     }
@@ -1459,15 +1529,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Provider deleted successfully.');
         setProviderIdToDelete(null);
-        fetchAdminData();
+        invalidateClientCatalogCache();
+        await fetchAdminData();
       } else {
-        showError('Failed to delete provider.');
+        showError(data?.error || 'Failed to delete provider.');
       }
-    } catch (err) {
-      showError('Error deleting provider.');
+    } catch (err: any) {
+      showError(err?.message || 'Error deleting provider.');
     } finally {
       setLoading(false);
     }
@@ -1481,16 +1553,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        const data = await res.json();
-        showSuccess(`Account balance refreshed: ₹${data.balance.toFixed(2)}`);
+        showSuccess(`Account balance refreshed: ₹${Number(data?.balance || 0).toFixed(2)}`);
         fetchAdminData();
       } else {
-        const data = await res.json();
-        showError(data.error || 'Connection to SMM provider failed.');
+        showError(data?.error || 'Connection to SMM provider failed.');
       }
-    } catch (err) {
-      showError('Error syncing provider balance.');
+    } catch (err: any) {
+      showError(err?.message || 'Error syncing provider balance.');
     } finally {
       setLoading(false);
     }
@@ -1507,11 +1578,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('All user balances have been reset to ₹0.00 successfully!');
         fetchAdminData();
       } else {
-        showError('Failed to reset user balances.');
+        showError(data?.error || 'Failed to reset user balances.');
       }
     } catch (err) {
       showError('Network error resetting balances.');
@@ -1531,12 +1603,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        showSuccess(data.message || "Today's payments processed successfully!");
+        showSuccess(data?.message || "Today's payments processed successfully!");
         fetchAdminData();
       } else {
-        showError(data.error || "Failed to remove today's payments.");
+        showError(data?.error || "Failed to remove today's payments.");
       }
     } catch (err) {
       showError("Network error removing today's payments.");
@@ -1553,12 +1625,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
-        const data = await res.json();
-        showSuccess(`Successfully synced SMM orders! Statuses updated: ${data.synced}`);
+        showSuccess(`Successfully synced SMM orders! Statuses updated: ${data?.synced ?? 0}`);
         fetchAdminData();
       } else {
-        showError('Sync pipeline returned an error.');
+        showError(data?.error || 'Sync pipeline returned an error.');
       }
     } catch (err) {
       showError('Failed to trigger background sync.');
@@ -1570,7 +1642,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   // Create Coupon
   const handleCreateCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCoupon.code || !newCoupon.discountPercent) return;
+    if (!newCoupon.code.trim() || !newCoupon.discountPercent) {
+      showError('Coupon code and discount percent are required.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/admin/coupons', {
@@ -1580,17 +1655,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          code: newCoupon.code,
+          code: newCoupon.code.trim(),
           discountPercent: parseInt(newCoupon.discountPercent),
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Coupon code published!');
         setNewCoupon({ code: '', discountPercent: '' });
         fetchAdminData();
+      } else {
+        showError(data?.error || 'Failed to create coupon.');
       }
-    } catch (err) {
-      showError('Failed to create coupon.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to create coupon.');
     } finally {
       setLoading(false);
     }
@@ -1599,7 +1677,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
   // Create Announcement
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAnn.title || !newAnn.content) return;
+    if (!newAnn.title.trim() || !newAnn.content.trim()) {
+      showError('Title and content are required.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/admin/announcements', {
@@ -1610,12 +1691,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify(newAnn),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('Announcement broadcasted!');
         setNewAnn({ title: '', content: '', type: 'info' });
+      } else {
+        showError(data?.error || 'Failed to broadcast announcement.');
       }
-    } catch (err) {
-      showError('Failed to broadcast announcement.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to broadcast announcement.');
     } finally {
       setLoading(false);
     }
@@ -1637,17 +1721,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
           action: balanceAction
         }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess(balanceAction === 'add' ? 'Funds added successfully.' : 'User balance updated.');
         setSelectedUser(null);
         setBalanceInput('');
         fetchAdminData();
       } else {
-        const errorData = await res.json();
-        showError(errorData.error || 'Failed to update balance.');
+        showError(data?.error || 'Failed to update balance.');
       }
-    } catch (err) {
-      showError('Failed to update balance.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to update balance.');
     }
   };
 
@@ -1663,12 +1747,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify({ status: newStatus }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess('User status updated successfully.');
         fetchAdminData();
+      } else {
+        showError(data?.error || 'Failed to update user status.');
       }
-    } catch (err) {
-      showError('Failed to update status.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to update status.');
     }
   };
 
@@ -1689,11 +1776,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
       });
 
-      const contentType = res.headers.get('content-type') || '';
-      let data: any = {};
-      if (contentType.includes('application/json')) {
-        data = await res.json();
-      }
+      const data = await parseApiResponse(res);
 
       if (!res.ok) {
         showError(data?.error || 'Failed to login as user.');
@@ -1701,7 +1784,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
       }
 
       showSuccess(`Logged in as user: ${targetUser.email}`);
-      if (onLoginAsUser && data.token && data.user) {
+      if (onLoginAsUser && data?.token && data?.user) {
         onLoginAsUser(data.token, data.user);
       }
     } catch (err) {
@@ -1723,12 +1806,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
         },
         body: JSON.stringify({ status }),
       });
+      const data = await parseApiResponse(res);
       if (res.ok) {
         showSuccess(`Order status updated to ${status}.`);
         fetchAdminData();
+      } else {
+        showError(data?.error || 'Failed to update order status.');
       }
-    } catch (err) {
-      showError('Failed to update order status.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to update order status.');
     }
   };
 
@@ -3199,13 +3285,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                       type="button"
                       onClick={handleTriggerCronSync}
                       disabled={triggeringCron || cronState?.status === 'running'}
-                      className="flex-1 px-3 py-1.5 bg-orange-600 hover:bg-orange-500 rounded-lg text-white font-bold text-xs shadow-lg shadow-orange-500/10 transition-all flex items-center justify-center gap-1 shrink-0"
+                      className="flex-1 px-3 py-1.5 bg-orange-600 hover:bg-orange-500 rounded-lg text-white font-bold text-xs shadow-lg shadow-orange-500/10 transition-all flex items-center justify-center gap-1 shrink-0 disabled:opacity-50"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${triggeringCron ? 'animate-spin' : ''}`} />
                       <span>Run Now</span>
                     </button>
                   </div>
                 </form>
+
+                <div className="pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+                  <span>Serverless / External Cron Endpoint:</span>
+                  <code className="px-2 py-0.5 rounded bg-[#080d1a] border border-white/10 text-orange-300 font-mono select-all">
+                    /api/cron/sync
+                  </code>
+                </div>
               </div>
             </div>
 
@@ -3225,17 +3318,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                       value={newProvider.name}
                       onChange={(e) => setNewProvider({ ...newProvider, name: e.target.value })}
                       className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white placeholder-gray-600 focus:outline-none focus:border-purple-500 transition-colors"
+                      required
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-2">API Endpoint URL</label>
                     <input
-                      type="url"
+                      type="text"
                       placeholder="https://smmprovider.com/api/v2"
                       value={newProvider.apiUrl}
                       onChange={(e) => setNewProvider({ ...newProvider, apiUrl: e.target.value })}
                       className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white placeholder-gray-600 focus:outline-none focus:border-purple-500 transition-colors"
+                      required
                     />
                   </div>
 
@@ -3247,11 +3342,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                       value={newProvider.apiKey}
                       onChange={(e) => setNewProvider({ ...newProvider, apiKey: e.target.value })}
                       className="w-full px-4 py-2.5 rounded-xl bg-[#0b101f] border border-white/10 text-white placeholder-gray-600 focus:outline-none focus:border-purple-500 transition-colors"
+                      required
                     />
                   </div>
 
-                  <button type="submit" className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition-colors shadow-md">
-                    Connect Provider
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition-colors shadow-md disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{loading ? 'Connecting...' : 'Connect Provider'}</span>
                   </button>
                 </form>
               </div>
@@ -3384,10 +3485,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                 <div>
                   <label className="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">API Endpoint URL</label>
                   <input
-                    type="url"
+                    type="text"
                     value={selectedProviderForEdit.apiUrl}
                     onChange={(e) => setSelectedProviderForEdit({ ...selectedProviderForEdit, apiUrl: e.target.value })}
                     className="w-full px-4 py-2 bg-[#0b101f] border border-white/10 rounded-xl text-white text-sm focus:outline-none"
+                    required
                   />
                 </div>
 
@@ -3414,9 +3516,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-xl transition-all"
+                    disabled={loading}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                   >
-                    Save Changes
+                    {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{loading ? 'Saving...' : 'Save Changes'}</span>
                   </button>
                 </div>
               </form>

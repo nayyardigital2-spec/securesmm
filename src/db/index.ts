@@ -47,11 +47,46 @@ export const isRemoteDbConfigured = Boolean(
 let pgliteInstance: PGlite | null = null;
 let pgliteInitPromise: Promise<void> | null = null;
 
+function resolvePgliteDataDir(): string | undefined {
+  const candidates = [
+    process.env.PGLITE_DATA_DIR,
+    path.join(process.cwd(), '.data', 'pglite'),
+    '/tmp/securesmm-pglite',
+  ].filter(Boolean) as string[];
+
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      // Verify directory is writable
+      const probe = path.join(dir, '.write-check');
+      fs.writeFileSync(probe, 'ok');
+      fs.unlinkSync(probe);
+      return dir;
+    } catch {
+      // Try next candidate directory
+    }
+  }
+  return undefined;
+}
+
 async function getPglite(): Promise<PGlite> {
   if (!pgliteInstance) {
-    pgliteInstance = new PGlite();
+    const dataDir = resolvePgliteDataDir();
+    try {
+      pgliteInstance = dataDir ? new PGlite(dataDir) : new PGlite();
+      console.log(
+        dataDir
+          ? `[DB] Embedded PostgreSQL persisting to disk: ${dataDir}`
+          : '[DB] Embedded PostgreSQL running in memory (no writable directory found).'
+      );
+    } catch (initErr) {
+      console.warn('[DB] Failed to open persistent PGlite directory, falling back to in-memory:', initErr);
+      pgliteInstance = new PGlite();
+    }
+
     pgliteInitPromise = (async () => {
       try {
+        await pgliteInstance!.waitReady;
         const schemaPath = path.join(process.cwd(), 'database_schema.sql');
         if (fs.existsSync(schemaPath)) {
           let schemaSql = fs.readFileSync(schemaPath, 'utf-8');

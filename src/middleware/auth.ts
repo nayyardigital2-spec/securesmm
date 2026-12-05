@@ -1,8 +1,34 @@
 import { Request, Response, NextFunction } from 'express';
 import { db } from '../db/index';
-import { users } from '../db/schema';
+import { users, settings } from '../db/schema';
 import { eq, or } from 'drizzle-orm';
 import { verifyToken } from '@clerk/backend';
+
+const DEFAULT_ADMIN_EMAILS = ['upyashi3114@gmail.com', 'bhattg805@gmail.com'];
+let cachedCustomAdminEmails: string[] = [];
+let cachedAdminEmailsTs = 0;
+
+async function getConfiguredAdminEmails(): Promise<string[]> {
+  const now = Date.now();
+  if (now - cachedAdminEmailsTs < 15000) {
+    return [...DEFAULT_ADMIN_EMAILS, ...cachedCustomAdminEmails];
+  }
+  try {
+    const rows = await db.select().from(settings).where(eq(settings.key, 'adminEmail')).limit(1);
+    if (rows.length > 0 && rows[0].value) {
+      cachedCustomAdminEmails = rows[0].value
+        .split(',')
+        .map(e => e.toLowerCase().trim())
+        .filter(e => e && !['aviral2340b@gmail.com', 'rujdr368@gmail.com', 'echoesclub8@gmail.com'].includes(e));
+    } else {
+      cachedCustomAdminEmails = [];
+    }
+    cachedAdminEmailsTs = now;
+  } catch {
+    // Keep existing cache on transient DB errors
+  }
+  return [...DEFAULT_ADMIN_EMAILS, ...cachedCustomAdminEmails];
+}
 
 export interface AuthRequest extends Request {
   user?: {
@@ -127,13 +153,12 @@ export const requireAuth = async (
 
     email = email.toLowerCase().trim();
 
+    const configuredAdmins = await getConfiguredAdminEmails();
+
     // Dynamic or default administrator email mapping - strictly enforce admin accounts
     const isAdminEmail = (e: string) => {
       const norm = (e || '').toLowerCase().trim();
-      return (
-        norm === 'upyashi3114@gmail.com' ||
-        norm === 'bhattg805@gmail.com'
-      );
+      return configuredAdmins.includes(norm);
     };
 
     const isRevokedAdminEmail = (e: string) => {
@@ -214,9 +239,9 @@ export const requireAdmin = async (
 ) => {
   await requireAuth(req, res, async () => {
     const norm = (req.user?.email || '').toLowerCase().trim();
+    const configuredAdmins = await getConfiguredAdminEmails();
     const isAdmin =
-      norm === 'upyashi3114@gmail.com' ||
-      norm === 'bhattg805@gmail.com' ||
+      configuredAdmins.includes(norm) ||
       req.user?.role === 'admin';
 
     if (!isAdmin) {

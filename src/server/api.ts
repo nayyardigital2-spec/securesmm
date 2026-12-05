@@ -101,9 +101,10 @@ router.post('/auth/register', async (req, res) => {
     }
 
     const uid = `local-${normalizedEmail}`;
-    
+    const settingsMap = await getSettingsMap();
+
     // Admin email mapping - strictly enforce admin accounts
-    const role = isSuperAdminEmail(normalizedEmail) ? 'admin' : 'user';
+    const role = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail) ? 'admin' : 'user';
 
     // Secure password hashing
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -153,8 +154,9 @@ router.post('/auth/clerk-sync', async (req, res) => {
     const normalizedEmail = (email || `${clerkId}@clerk.user`).toLowerCase().trim();
     const uid = clerkId || `clerk-${normalizedEmail}`;
     const displayName = name || normalizedEmail.split('@')[0];
+    const settingsMap = await getSettingsMap();
 
-    const isUserAdmin = isSuperAdminEmail(normalizedEmail);
+    const isUserAdmin = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail);
 
     // Find user by email or by clerk uid
     const existing = await db
@@ -904,7 +906,8 @@ router.post('/auth/login', async (req, res) => {
   try {
     const rawIdentifier = email.trim();
     const normalizedEmail = rawIdentifier.toLowerCase();
-    const isOwner = isSuperAdminEmail(normalizedEmail);
+    const settingsMap = await getSettingsMap();
+    const isOwner = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail);
     const clientIp = req.ip || (req.headers['x-forwarded-for'] as string) || '127.0.0.1';
     
     // Check if user exists in the database by email or name/username
@@ -1200,8 +1203,7 @@ async function initBharatpeSettings() {
           existing[0].value === '9988776655@bharatpe' || 
           existing[0].value === 'BharatPe Merchant' ||
           existing[0].value === '9988776655' ||
-          existing[0].value === 'BHARATPE2HOD0Q1Y4T29351@unitype' ||
-          key === 'bharatpeVpa'
+          existing[0].value === 'BHARATPE2HOD0Q1Y4T29351@unitype'
         ) {
           await db.update(settings).set({ value, updatedAt: new Date() }).where(eq(settings.key, key));
         }
@@ -1209,6 +1211,7 @@ async function initBharatpeSettings() {
         await db.insert(settings).values({ key, value });
       }
     }
+    cachedSettingsMap = null;
   } catch (error) {
     console.error('Error initializing BharatPe settings:', error);
   }
@@ -1225,15 +1228,12 @@ async function initAdminUserAndUnblock() {
       eq(users.email, 'echoesclub8@gmail.com')
     )).catch(() => {});
 
-    // Update stored adminEmail setting if it still contains removed admins
-    await db.update(settings).set({ value: 'upyashi3114@gmail.com, bhattg805@gmail.com', updatedAt: new Date() })
-      .where(eq(settings.key, 'adminEmail')).catch(() => {});
-
-    // Clear any stale OAuth settings in DB so Vercel env vars take precedence and inputs remain clean
-    await db.update(settings).set({ value: '' }).where(or(
-      eq(settings.key, 'googleClientId'),
-      eq(settings.key, 'googleClientSecret')
-    )).catch(() => {});
+    // Clean up stored adminEmail setting ONLY if it still contains removed legacy admins
+    const existingAdminSetting = await db.select().from(settings).where(eq(settings.key, 'adminEmail')).limit(1);
+    if (existingAdminSetting.length > 0 && /(?:aviral2340b|rujdr368|echoesclub8)/i.test(existingAdminSetting[0].value)) {
+      await db.update(settings).set({ value: 'upyashi3114@gmail.com, bhattg805@gmail.com', updatedAt: new Date() })
+        .where(eq(settings.key, 'adminEmail')).catch(() => {});
+    }
 
     const adminEmails = ['upyashi3114@gmail.com', 'bhattg805@gmail.com'];
 
@@ -1261,10 +1261,12 @@ async function initAdminUserAndUnblock() {
       }
     }
 
+    const settingsMap = await getSettingsMap(true);
+
     // Unblock any user account associated with admin emails
     const allUsers = await db.select().from(users);
     for (const u of allUsers) {
-      if (u.email && isSuperAdminEmail(u.email)) {
+      if (u.email && isSuperAdminEmail(u.email, settingsMap.adminEmail)) {
         if (u.status !== 'active' || u.role !== 'admin') {
           await db.update(users).set({ status: 'active', role: 'admin' }).where(eq(users.id, u.id));
         }
@@ -1448,20 +1450,51 @@ async function getOrderIdOffset(): Promise<number> {
   return 0;
 }
 
+function normalizeAndValidateProviderUrl(rawUrl: string): string {
+  let targetUrl = (rawUrl || '').trim().replace(/^['"]+|['"]+$/g, '');
+  if (!targetUrl) {
+    throw new Error('Provider API URL is empty or invalid.');
+  }
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    targetUrl = `https://${targetUrl}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error('Provider API URL is not a valid web URL.');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Provider API URL must use http:// or https://');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isPrivateOrLocal =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '169.254.169.254' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+
+  if (isPrivateOrLocal) {
+    throw new Error('Private or localhost URLs are not allowed for external API providers.');
+  }
+
+  return parsed.toString();
+}
+
 // Helper function for ultra-resilient SMM API calls with auto-retry and Cloudflare bypass
 async function executeSmmApiRequest(
   rawUrl: string,
   params: Record<string, string>,
   maxRetries: number = 3
 ): Promise<any> {
-  let targetUrl = (rawUrl || '').trim().replace(/^['"]+|['"]+$/g, '');
-  if (!targetUrl) {
-    throw new Error('Provider API URL is empty or invalid.');
-  }
-
-  if (!/^https?:\/\//i.test(targetUrl)) {
-    targetUrl = `https://${targetUrl}`;
-  }
+  const targetUrl = normalizeAndValidateProviderUrl(rawUrl);
 
   const formParams = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -1773,7 +1806,7 @@ async function dispatchOrderToProvider(orderId: number, forceRetry: boolean = fa
 // Secure server-to-server SMM API Status Syncing & Undispatched Orders Auto-Forwarder
 async function syncProviderOrders() {
   try {
-    // 1. First, check for any pending orders without providerOrderId and automatically dispatch them
+    // 1. First, check for any pending orders without providerOrderId (or failed solely due to missing provider earlier) and automatically dispatch them
     const undispatchedOrders = await db
       .select({
         id: orders.id,
@@ -1781,7 +1814,7 @@ async function syncProviderOrders() {
       .from(orders)
       .where(
         and(
-          sql`(${orders.providerOrderId} IS NULL OR ${orders.providerOrderId} = '')`,
+          sql`(${orders.providerOrderId} IS NULL OR ${orders.providerOrderId} = '' OR ${orders.providerOrderId} LIKE 'FAILED: No active SMM API provider%')`,
           eq(orders.status, 'pending')
         )
       )
@@ -1930,7 +1963,7 @@ async function syncProviderOrders() {
   }
 }
 
-// Global Cron Job state for background order status sync
+// Global Cron Job state for background order status sync (persisted in settings table)
 export const cronState = {
   lastRun: null as Date | null,
   runCount: 0,
@@ -1942,44 +1975,169 @@ export const cronState = {
 };
 
 let cronTimer: NodeJS.Timeout | null = null;
+let cronInitialTimeout: NodeJS.Timeout | null = null;
 
-export function startOrderSyncCron() {
-  if (cronTimer) {
-    clearInterval(cronTimer);
+async function upsertSettingKey(key: string, value: string) {
+  const existing = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
+  if (existing.length > 0) {
+    await db.update(settings).set({ value, updatedAt: new Date() }).where(eq(settings.key, key));
+  } else {
+    await db.insert(settings).values({ key, value });
   }
-
-  const runSync = async () => {
-    if (!cronState.isActive) return;
-    if (cronState.status === 'running') return;
-
-    cronState.status = 'running';
-    try {
-      console.log('[CRON] Starting background order status sync...');
-      const result = await syncProviderOrders();
-      cronState.lastRun = new Date();
-      cronState.runCount++;
-      cronState.status = 'success';
-      cronState.lastSyncedCount = result?.synced || 0;
-      cronState.error = null;
-      console.log(`[CRON] Background order sync completed. Synced: ${cronState.lastSyncedCount}`);
-    } catch (err: any) {
-      console.error('[CRON] Background order sync failed:', err);
-      cronState.lastRun = new Date();
-      cronState.status = 'failed';
-      cronState.error = err?.message || String(err);
-    }
-  };
-
-  cronTimer = setInterval(runSync, cronState.intervalMs);
-  
-  // Also run once immediately after 10 seconds of server startup
-  setTimeout(() => {
-    runSync().catch(err => console.error('[CRON] Initial background sync error:', err));
-  }, 10000);
 }
 
-// Start cron immediately on server startup
-startOrderSyncCron();
+async function persistCronState() {
+  try {
+    const entries: Array<[string, string]> = [
+      ['cronIsActive', String(cronState.isActive)],
+      ['cronIntervalMs', String(cronState.intervalMs)],
+      ['cronRunCount', String(cronState.runCount)],
+      ['cronLastSyncedCount', String(cronState.lastSyncedCount)],
+      ['cronStatus', cronState.status === 'running' ? 'idle' : cronState.status],
+      ['cronLastRun', cronState.lastRun ? cronState.lastRun.toISOString() : ''],
+      ['cronError', cronState.error || ''],
+    ];
+    for (const [k, v] of entries) {
+      await upsertSettingKey(k, v);
+    }
+    cachedSettingsMap = null;
+  } catch (err) {
+    console.warn('[CRON] Failed to persist cron state:', err);
+  }
+}
+
+async function loadCronStateFromDb() {
+  try {
+    const rows = await db
+      .select()
+      .from(settings)
+      .where(
+        inArray(settings.key, [
+          'cronIsActive',
+          'cronIntervalMs',
+          'cronRunCount',
+          'cronLastSyncedCount',
+          'cronStatus',
+          'cronLastRun',
+          'cronError',
+        ])
+      );
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    if (map.cronIsActive !== undefined) {
+      cronState.isActive = map.cronIsActive !== 'false';
+    }
+    if (map.cronIntervalMs) {
+      const parsedMs = parseInt(map.cronIntervalMs, 10);
+      if (!isNaN(parsedMs) && parsedMs >= 30000) {
+        cronState.intervalMs = parsedMs;
+      }
+    }
+    if (map.cronRunCount) {
+      const parsedCount = parseInt(map.cronRunCount, 10);
+      if (!isNaN(parsedCount) && parsedCount >= 0) {
+        cronState.runCount = parsedCount;
+      }
+    }
+    if (map.cronLastSyncedCount) {
+      const parsedSynced = parseInt(map.cronLastSyncedCount, 10);
+      if (!isNaN(parsedSynced) && parsedSynced >= 0) {
+        cronState.lastSyncedCount = parsedSynced;
+      }
+    }
+    if (map.cronLastRun) {
+      const parsedDate = new Date(map.cronLastRun);
+      if (!isNaN(parsedDate.getTime())) {
+        cronState.lastRun = parsedDate;
+      }
+    }
+    if (map.cronStatus && ['idle', 'success', 'failed'].includes(map.cronStatus)) {
+      cronState.status = map.cronStatus as 'idle' | 'success' | 'failed';
+    }
+    if (map.cronError !== undefined) {
+      cronState.error = map.cronError ? map.cronError : null;
+    }
+  } catch (err) {
+    console.warn('[CRON] Could not load persisted cron state:', err);
+  }
+}
+
+export async function runOrderSyncJob(force = false) {
+  if (!force && !cronState.isActive) {
+    return { skipped: true, reason: 'Cron is paused/disabled', cronState };
+  }
+  if (cronState.status === 'running') {
+    return { skipped: true, reason: 'Cron job is already running', cronState };
+  }
+
+  cronState.status = 'running';
+  try {
+    console.log('[CRON] Starting background order status sync...');
+    const result = await syncProviderOrders();
+    cronState.lastRun = new Date();
+    cronState.runCount++;
+    cronState.status = 'success';
+    cronState.lastSyncedCount = result?.synced || 0;
+    cronState.error = null;
+    await persistCronState();
+    console.log(`[CRON] Background order sync completed. Synced: ${cronState.lastSyncedCount}`);
+    return { skipped: false, synced: cronState.lastSyncedCount, cronState };
+  } catch (err: any) {
+    console.error('[CRON] Background order sync failed:', err);
+    cronState.lastRun = new Date();
+    cronState.status = 'failed';
+    cronState.error = err?.message || String(err);
+    await persistCronState();
+    throw err;
+  }
+}
+
+export function startOrderSyncCron(runImmediatelyAfterMs: number | null = null) {
+  if (cronTimer) {
+    clearInterval(cronTimer);
+    cronTimer = null;
+  }
+  if (cronInitialTimeout) {
+    clearTimeout(cronInitialTimeout);
+    cronInitialTimeout = null;
+  }
+
+  if (!cronState.isActive) {
+    return;
+  }
+
+  cronTimer = setInterval(() => {
+    runOrderSyncJob(false).catch((err) => {
+      console.error('[CRON] Scheduled background sync error:', err);
+    });
+  }, cronState.intervalMs);
+
+  if (typeof (cronTimer as any).unref === 'function') {
+    (cronTimer as any).unref();
+  }
+
+  if (runImmediatelyAfterMs !== null) {
+    cronInitialTimeout = setTimeout(() => {
+      runOrderSyncJob(false).catch((err) => {
+        console.error('[CRON] Initial background sync error:', err);
+      });
+    }, runImmediatelyAfterMs);
+
+    if (typeof (cronInitialTimeout as any).unref === 'function') {
+      (cronInitialTimeout as any).unref();
+    }
+  }
+}
+
+// Initialize persisted cron config and start cron immediately in Node.js server mode
+loadCronStateFromDb()
+  .then(() => {
+    if (cronState.isActive) {
+      startOrderSyncCron(4000);
+    }
+  })
+  .catch(() => {
+    startOrderSyncCron(4000);
+  });
 
 // ==========================================
 // PUBLIC ENDPOINTS
@@ -4462,35 +4620,58 @@ router.get('/admin/providers', requireAdmin, async (req: AuthRequest, res) => {
 // Admin: Create New SMM Provider
 router.post('/admin/providers', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const { name, apiUrl, apiKey } = req.body;
-    if (!name || !apiUrl || !apiKey) {
+    const rawName = String(req.body?.name || '').trim();
+    const rawUrl = String(req.body?.apiUrl || '').trim();
+    const rawKey = String(req.body?.apiKey || '').trim();
+
+    if (!rawName || !rawUrl || !rawKey) {
       return res.status(400).json({ error: 'Name, API URL, and API Key are required.' });
+    }
+
+    let normalizedUrl: string;
+    try {
+      normalizedUrl = normalizeAndValidateProviderUrl(rawUrl);
+    } catch (urlErr: any) {
+      return res.status(400).json({ error: urlErr?.message || 'Invalid provider API URL.' });
     }
 
     const inserted = await db
       .insert(providers)
       .values({
-        name,
-        apiUrl,
-        apiKey,
+        name: rawName,
+        apiUrl: normalizedUrl,
+        apiKey: rawKey,
         status: 'active',
         balance: 0.0,
       })
       .returning();
 
-    await logActivity(req.user?.id || null, 'Create API Provider', `Created provider: ${name} (${apiUrl})`, req.ip);
-    res.json({ success: true, provider: inserted[0] });
-  } catch (error) {
+    await logActivity(req.user?.id || null, 'Create API Provider', `Created provider: ${rawName} (${normalizedUrl})`, req.ip);
+    const created = inserted[0];
+    res.json({
+      success: true,
+      provider: {
+        ...created,
+        apiKey: created.apiKey ? `${created.apiKey.slice(0, 4)}••••••••${created.apiKey.slice(-4)}` : '••••••••',
+      },
+    });
+  } catch (error: any) {
     console.error('Failed to create SMM provider:', error);
-    res.status(500).json({ error: 'Failed to create SMM provider.' });
+    res.status(500).json({ error: error?.message || 'Failed to create SMM provider.' });
   }
 });
 
 // Admin: Update SMM Provider
 router.put('/admin/providers/:id', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const provId = parseInt(req.params.id);
-    const { name, apiUrl, apiKey } = req.body;
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: 'Invalid Provider ID.' });
+    }
+
+    const name = req.body?.name !== undefined ? String(req.body.name).trim() : undefined;
+    const rawApiUrl = req.body?.apiUrl !== undefined ? String(req.body.apiUrl).trim() : undefined;
+    const apiKey = req.body?.apiKey !== undefined ? String(req.body.apiKey).trim() : undefined;
 
     const existing = await db
       .select()
@@ -4504,11 +4685,21 @@ router.put('/admin/providers/:id', requireAdmin, async (req: AuthRequest, res) =
 
     const updateFields: any = {};
     if (name) updateFields.name = name;
-    if (apiUrl) updateFields.apiUrl = apiUrl;
-    
+    if (rawApiUrl) {
+      try {
+        updateFields.apiUrl = normalizeAndValidateProviderUrl(rawApiUrl);
+      } catch (urlErr: any) {
+        return res.status(400).json({ error: urlErr?.message || 'Invalid provider API URL.' });
+      }
+    }
+
     // Only update apiKey if it changed and is not the masked placeholder
     if (apiKey && !apiKey.includes('••••••••')) {
       updateFields.apiKey = apiKey;
+    }
+
+    if (Object.keys(updateFields).length === 0) {
+      return res.status(400).json({ error: 'No valid fields provided to update.' });
     }
 
     await db
@@ -4518,16 +4709,20 @@ router.put('/admin/providers/:id', requireAdmin, async (req: AuthRequest, res) =
 
     await logActivity(req.user?.id || null, 'Update API Provider', `Updated provider ID: ${provId}`, req.ip);
     res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update SMM provider.' });
+  } catch (error: any) {
+    console.error('Failed to update SMM provider:', error);
+    res.status(500).json({ error: error?.message || 'Failed to update SMM provider.' });
   }
 });
 
 // Admin: Delete SMM Provider
 router.delete('/admin/providers/:id', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const provId = parseInt(req.params.id);
-    
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: 'Invalid Provider ID.' });
+    }
+
     // Dissociate any services using this provider first to avoid constraint issues
     await db
       .update(services)
@@ -4536,17 +4731,22 @@ router.delete('/admin/providers/:id', requireAdmin, async (req: AuthRequest, res
 
     await db.delete(providers).where(eq(providers.id, provId));
     await logActivity(req.user?.id || null, 'Delete API Provider', `Deleted provider ID: ${provId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Delete provider error:', error);
-    res.status(500).json({ error: 'Failed to delete SMM provider.' });
+    res.status(500).json({ error: error?.message || 'Failed to delete SMM provider.' });
   }
 });
 
 // Admin: Fetch and Sync Provider Account Balance
 router.post('/admin/providers/:id/balance', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const provId = parseInt(req.params.id);
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: 'Invalid Provider ID.' });
+    }
+
     const prov = await db
       .select()
       .from(providers)
@@ -4558,35 +4758,22 @@ router.post('/admin/providers/:id/balance', requireAdmin, async (req: AuthReques
     }
 
     const provider = prov[0];
-    
-    // Query the external yuthsmm's API balance action
-    const params = new URLSearchParams();
-    params.append('key', provider.apiKey);
-    params.append('action', 'balance');
+    const data = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: 'balance',
+    }, 2);
 
-    const response = await fetch(provider.apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: params.toString(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP Error ${response.status}`);
-    }
-
-    const data = await response.json();
     if (data && data.balance !== undefined) {
       const parsedBalance = parseFloat(data.balance);
+      const safeBalance = isNaN(parsedBalance) ? 0 : parsedBalance;
       await db
         .update(providers)
-        .set({ balance: parsedBalance })
+        .set({ balance: safeBalance })
         .where(eq(providers.id, provId));
 
-      res.json({ success: true, balance: parsedBalance });
+      res.json({ success: true, balance: safeBalance, currency: data.currency || 'USD' });
     } else if (data && data.error) {
-      res.status(400).json({ error: data.error });
+      res.status(400).json({ error: String(data.error) });
     } else {
       res.status(400).json({ error: 'Invalid response from SMM API.' });
     }
@@ -4599,7 +4786,11 @@ router.post('/admin/providers/:id/balance', requireAdmin, async (req: AuthReques
 // Admin: Fetch all services from SMM Provider
 router.get('/admin/providers/:id/services', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const provId = parseInt(req.params.id);
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: 'Invalid Provider ID.' });
+    }
+
     const prov = await db
       .select()
       .from(providers)
@@ -4611,28 +4802,15 @@ router.get('/admin/providers/:id/services', requireAdmin, async (req: AuthReques
     }
 
     const provider = prov[0];
+    const data = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: 'services',
+    }, 2);
 
-    const params = new URLSearchParams();
-    params.append('key', provider.apiKey);
-    params.append('action', 'services');
-
-    const response = await fetch(provider.apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: params.toString(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP Error ${response.status}`);
-    }
-
-    const data = await response.json();
     if (Array.isArray(data)) {
       res.json(data);
     } else if (data && data.error) {
-      res.status(400).json({ error: data.error });
+      res.status(400).json({ error: String(data.error) });
     } else {
       res.status(400).json({ error: 'Invalid response or no services returned from SMM API.' });
     }
@@ -4725,26 +4903,13 @@ router.post('/admin/services/seller-sync', requireAdmin, async (req: AuthRequest
 
     const provider = prov[0];
 
-    // Fetch remote services from SMM API
-    const params = new URLSearchParams();
-    params.append('key', provider.apiKey);
-    params.append('action', 'services');
-
-    const response = await fetch(provider.apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: params.toString(),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch from SMM API: ${response.statusText}`);
-    }
-
-    const remoteServices = await response.json();
+    // Fetch remote services from SMM API using resilient request helper
+    const remoteServices = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: 'services',
+    }, 2);
     if (!Array.isArray(remoteServices)) {
-      return res.status(400).json({ error: 'Remote provider did not return a valid services array.' });
+      return res.status(400).json({ error: remoteServices?.error ? String(remoteServices.error) : 'Remote provider did not return a valid services array.' });
     }
 
     // Fetch existing services for this provider to compare
@@ -4883,9 +5048,42 @@ router.post('/admin/orders/sync', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
+// Public/Serverless Cron Trigger endpoint (Vercel Cron, UptimeRobot, cron-job.org)
+router.all(['/cron/sync', '/cron/orders'], async (req, res) => {
+  try {
+    const cronSecret = (process.env.CRON_SECRET || '').trim();
+    if (cronSecret) {
+      const authHeader = String(req.headers.authorization || '');
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const querySecret = String(req.query.secret || '').trim();
+      const headerSecret = String(req.headers['x-cron-secret'] || '').trim();
+      const isVercelCron = req.headers['x-vercel-cron'] === '1';
+      if (!isVercelCron && bearer !== cronSecret && querySecret !== cronSecret && headerSecret !== cronSecret) {
+        return res.status(401).json({ error: 'Unauthorized cron invocation.' });
+      }
+    }
+
+    await loadCronStateFromDb();
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const result = await runOrderSyncJob(force);
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (error: any) {
+    console.error('[HTTP CRON] Order sync failed:', error);
+    res.status(500).json({
+      success: false,
+      error: error?.message || 'Cron execution failed.',
+      cronState,
+    });
+  }
+});
+
 // Admin: Get SMM Order status cron job status
 router.get('/admin/cron/status', requireAdmin, async (req: AuthRequest, res) => {
   try {
+    await loadCronStateFromDb();
     res.json({
       success: true,
       cronState: {
@@ -4906,15 +5104,19 @@ router.get('/admin/cron/status', requireAdmin, async (req: AuthRequest, res) => 
 // Admin: Toggle SMM Order status cron active/inactive
 router.post('/admin/cron/toggle', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const { active } = req.body;
+    const { active } = req.body || {};
     if (typeof active === 'boolean') {
       cronState.isActive = active;
-      if (active) {
-        startOrderSyncCron();
-      }
     } else {
       cronState.isActive = !cronState.isActive;
     }
+    if (cronState.isActive) {
+      startOrderSyncCron(null);
+    } else if (cronTimer) {
+      clearInterval(cronTimer);
+      cronTimer = null;
+    }
+    await persistCronState();
     res.json({ success: true, cronState });
   } catch (error) {
     res.status(500).json({ error: 'Failed to toggle cron state.' });
@@ -4927,20 +5129,11 @@ router.post('/admin/cron/trigger', requireAdmin, async (req: AuthRequest, res) =
     if (cronState.status === 'running') {
       return res.status(400).json({ error: 'Cron job is already running in the background.' });
     }
-    cronState.status = 'running';
     console.log('[MANUAL TRIGGER] Manually triggering SMM status sync...');
-    const result = await syncProviderOrders();
-    cronState.lastRun = new Date();
-    cronState.runCount++;
-    cronState.status = 'success';
-    cronState.lastSyncedCount = result?.synced || 0;
-    cronState.error = null;
+    await runOrderSyncJob(true);
     res.json({ success: true, cronState });
   } catch (error: any) {
     console.error('[MANUAL TRIGGER] Sync failed:', error);
-    cronState.lastRun = new Date();
-    cronState.status = 'failed';
-    cronState.error = error?.message || String(error);
     res.status(500).json({ error: error?.message || 'Manual trigger failed.', cronState });
   }
 });
@@ -4948,13 +5141,16 @@ router.post('/admin/cron/trigger', requireAdmin, async (req: AuthRequest, res) =
 // Admin: Update SMM Order status cron interval config
 router.post('/admin/cron/settings', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const { intervalMinutes } = req.body;
+    const { intervalMinutes } = req.body || {};
     const mins = parseFloat(intervalMinutes);
     if (isNaN(mins) || mins < 0.5) {
       return res.status(400).json({ error: 'Interval must be at least 0.5 minutes (30 seconds).' });
     }
     cronState.intervalMs = Math.round(mins * 60 * 1000);
-    startOrderSyncCron();
+    if (cronState.isActive) {
+      startOrderSyncCron(null);
+    }
+    await persistCronState();
     res.json({ success: true, cronState });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update cron interval.' });
@@ -5266,10 +5462,18 @@ router.get(['/public-settings', '/public/settings', '/settings/public'], async (
       'phonepeSaltKey',
       'phonepeSaltIndex',
       'razorpayKeySecret',
-      'googleClientSecret'
+      'googleClientSecret',
+      'bharatpeToken',
+      'bharatpeWebhookSecret',
+      'fast2smsApiKey',
+      'twoFactorApiKey',
+      'msg91AuthKey',
+      'twilioSid',
+      'twilioAuthToken',
+      'cronError',
     ];
     for (const [key, val] of Object.entries(map)) {
-      if (!privateKeys.includes(key)) {
+      if (!privateKeys.includes(key) && !key.startsWith('bharatpe_otp_')) {
         publicMap[key] = val;
       }
     }
@@ -5283,7 +5487,7 @@ router.get(['/public-settings', '/public/settings', '/settings/public'], async (
 // Admin: Get all settings
 router.get('/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const map = await getSettingsMap();
+    const map = await getSettingsMap(true);
     res.json(map);
   } catch (error) {
     console.error('Failed to get admin settings:', error);
@@ -5295,26 +5499,24 @@ router.get('/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
 router.post('/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const payload = req.body;
-    if (payload && typeof payload === 'object') {
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
       const entries = Object.entries(payload);
+      const updatedKeys: string[] = [];
       for (const [key, val] of entries) {
-        const stringVal = String(val);
-        const existing = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
-        if (existing.length > 0) {
-          await db.update(settings).set({ value: stringVal, updatedAt: new Date() }).where(eq(settings.key, key));
-        } else {
-          await db.insert(settings).values({ key, value: stringVal });
-        }
+        if (val === undefined) continue;
+        const stringVal = val === null ? '' : String(val);
+        await upsertSettingKey(key, stringVal);
+        updatedKeys.push(key);
       }
       cachedSettingsMap = null;
-      await logActivity(req.user?.id || null, 'Update Settings', `Updated settings keys: ${Object.keys(payload).join(', ')}`, req.ip);
+      await logActivity(req.user?.id || null, 'Update Settings', `Updated settings keys: ${updatedKeys.join(', ')}`, req.ip);
       const newMap = await getSettingsMap(true);
       return res.json({ success: true, settings: newMap });
     }
     res.status(400).json({ error: 'Invalid settings payload.' });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to update settings:', error);
-    res.status(500).json({ error: 'Failed to update settings.' });
+    res.status(500).json({ error: error?.message || 'Failed to update settings.' });
   }
 });
 
@@ -5462,7 +5664,8 @@ router.post('/admin/bharatpe/verify-otp', requireAdmin, async (req: AuthRequest,
 
     await logActivity(req.user?.id || null, 'BharatPe QR Linked', `Linked Real BharatPe Merchant account (${finalMerchantName}) for +91 ${cleanPhone}`, req.ip);
 
-    const newMap = await getSettingsMap();
+    cachedSettingsMap = null;
+    const newMap = await getSettingsMap(true);
     res.json({
       success: true,
       message: 'Real BharatPe Merchant QR connected and activated successfully!',
@@ -5497,7 +5700,8 @@ router.post('/admin/bharatpe/unlink', requireAdmin, async (req: AuthRequest, res
 
     await logActivity(req.user?.id || null, 'BharatPe QR Unlinked', 'Unlinked BharatPe Merchant account', req.ip);
 
-    const newMap = await getSettingsMap();
+    cachedSettingsMap = null;
+    const newMap = await getSettingsMap(true);
     res.json({
       success: true,
       message: 'BharatPe Merchant QR Unlinked successfully!',
