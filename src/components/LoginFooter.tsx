@@ -36,13 +36,13 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
   return (
     <footer className="w-full bg-[#0D0D0D] text-gray-400 py-12 sm:py-16 px-4 sm:px-6 md:px-8 border-t border-[#2A2A2A] relative z-10 box-border">
       <div className="w-full max-w-6xl mx-auto box-border">
-        {/* Main 4-Column Grid on Desktop, stacked on Mobile */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-8 sm:gap-10 pb-12 border-b border-[#2A2A2A]">
+        {/* Main 4-Column Grid on Desktop, 2-Column Compact on Mobile */}
+        <div className="grid grid-cols-2 md:grid-cols-12 gap-7 sm:gap-10 pb-10 sm:pb-12 border-b border-[#2A2A2A]">
           
           {/* ========================================================================= */}
           {/* LEFT SECTION: Brand Logo & Description */}
           {/* ========================================================================= */}
-          <div className="sm:col-span-2 md:col-span-4 space-y-4">
+          <div className="col-span-2 md:col-span-4 space-y-4">
             <div className="flex items-center space-x-2.5">
               {websiteLogo ? (
                 <img
@@ -52,7 +52,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <AnimatedLogo size="md" showText={true} />
+                <AnimatedLogo size="md" showText={true} theme="dark" />
               )}
             </div>
 
@@ -65,7 +65,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
                 href="https://t.me/securesmmtursted"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="h-8 px-3.5 rounded-xl bg-[#1C1C1C] hover:bg-[#252525] hover:text-sky-400 border border-[#2A2A2A] hover:border-sky-500/40 shadow-xs flex items-center space-x-1.5 text-gray-200 transition-all text-xs font-semibold"
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#1C1C1C] hover:bg-[#252525] hover:text-sky-400 border border-[#2A2A2A] hover:border-sky-500/40 shadow-xs flex items-center space-x-1.5 text-gray-200 transition-all text-xs font-semibold"
                 title="Telegram Support"
               >
                 <Send className="w-3.5 h-3.5 text-sky-400" />
@@ -75,7 +75,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
               <button
                 type="button"
                 onClick={onOpenContact}
-                className="h-8 px-3.5 rounded-xl bg-[#1C1C1C] hover:bg-[#FF3030] hover:text-white border border-[#2A2A2A] hover:border-[#FF3030] shadow-xs flex items-center text-gray-200 transition-all text-xs font-semibold cursor-pointer"
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#1C1C1C] hover:bg-[#FF3030] hover:text-white border border-[#2A2A2A] hover:border-[#FF3030] shadow-xs flex items-center text-gray-200 transition-all text-xs font-semibold cursor-pointer"
               >
                 24/7 Support
               </button>
@@ -85,7 +85,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           {/* SERVICES COLUMN */}
           {/* ========================================================================= */}
-          <div className="sm:col-span-1 md:col-span-3 space-y-3.5">
+          <div className="col-span-1 md:col-span-3 space-y-3.5">
             <h4 className="text-xs font-bold text-[#FF3030] uppercase tracking-wider font-mono">
               Services
             </h4>
@@ -142,7 +142,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           {/* COMPANY COLUMN */}
           {/* ========================================================================= */}
-          <div className="sm:col-span-1 md:col-span-2 space-y-3.5">
+          <div className="col-span-1 md:col-span-2 space-y-3.5">
             <h4 className="text-xs font-bold text-[#FF3030] uppercase tracking-wider font-mono">
               Company
             </h4>
@@ -199,7 +199,7 @@ export const LoginFooter: React.FC<LoginFooterProps> = ({
           {/* ========================================================================= */}
           {/* SUPPORT COLUMN */}
           {/* ========================================================================= */}
-          <div className="sm:col-span-2 md:col-span-3 space-y-3.5">
+          <div className="col-span-2 md:col-span-3 space-y-3.5">
             <h4 className="text-xs font-bold text-[#FF3030] uppercase tracking-wider font-mono">
               Support
             </h4>

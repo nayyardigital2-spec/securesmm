@@ -849,14 +849,20 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     <div className="min-h-screen bg-[#101010] text-[#F5F5F5] flex flex-col font-sans selection:bg-[#FF3030] selection:text-white transition-colors duration-200 relative overflow-x-hidden">
       {/* Ambient glowing radial effects matching Login Page */}
       <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-[radial-gradient(circle,rgba(255,48,48,0.07)_0%,transparent_70%)] blur-3xl pointer-events-none" />
-        <div className="absolute bottom-10 right-1/4 w-[500px] h-[500px] bg-[radial-gradient(circle,rgba(255,48,48,0.05)_0%,transparent_70%)] blur-3xl pointer-events-none" />
+        <div
+          className="absolute -top-20 left-1/4 w-[480px] h-[480px] pointer-events-none"
+          style={{ background: 'radial-gradient(circle, rgba(255,48,48,0.08) 0%, transparent 70%)' }}
+        />
+        <div
+          className="absolute bottom-0 right-1/4 w-[420px] h-[420px] pointer-events-none"
+          style={{ background: 'radial-gradient(circle, rgba(255,48,48,0.06) 0%, transparent 70%)' }}
+        />
       </div>
 
       {/* ========================================================================= */}
       {/* 1. TOP HEADER BAR */}
       {/* ========================================================================= */}
-      <header className="w-full bg-[#1C1C1C]/90 backdrop-blur-md border-b border-[#2A2A2A] text-white px-3 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between sticky top-0 z-40 select-none shadow-xl">
+      <header className="w-full bg-[#1C1C1C]/95 backdrop-blur-md border-b border-[#2A2A2A] text-white px-3 sm:px-8 py-2 sm:py-3 flex items-center justify-between sticky top-0 z-40 select-none shadow-xl">
         {/* Left Side: Brand Logo & Current Breadcrumb */}
         <div className="flex items-center space-x-2 sm:space-x-4 min-w-0">
           <button
@@ -1658,7 +1664,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       }}
                       className="w-full px-4 py-3.5 rounded-2xl border text-sm font-semibold flex items-center justify-between transition-all cursor-pointer shadow-xs bg-[#141414] border-[#2A2A2A] text-white hover:border-[#FF3030]/60"
                     >
-                      <div className="flex items-center space-x-3.5 truncate">
+                      <div className="flex items-center space-x-3.5 min-w-0 flex-1 truncate">
                         {(selectedCategory || selectedPlatform !== 'All') && (
                           <ServiceCategoryIcon
                             name={selectedCategory ? selectedCategory.name : selectedPlatform}
@@ -1743,7 +1749,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       }}
                       className="w-full px-4 py-3.5 rounded-2xl border text-sm font-semibold flex items-center justify-between transition-all cursor-pointer shadow-xs disabled:opacity-60 bg-[#141414] border-[#2A2A2A] text-white hover:border-[#FF3030]/60"
                     >
-                      <div className="text-left truncate">
+                      <div className="text-left min-w-0 flex-1 truncate">
                         <span className="font-bold truncate block text-sm text-white">
                           {selectedService ? `#${selectedService.id} - ${selectedService.name}` : `Select a Service (${availableServices.length} available)`}
                         </span>
@@ -2049,7 +2055,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   <div className="p-6 space-y-4 text-xs font-bold divide-y divide-[#2A2A2A] text-gray-300">
                     <div className="flex justify-between items-start pt-1">
                       <span className="text-gray-400 font-medium">Service</span>
-                      <span className="text-right font-extrabold max-w-[180px] line-clamp-2 text-white">
+                      <span className="text-right font-extrabold max-w-[60%] line-clamp-2 text-white">
                         {selectedService ? selectedService.name : 'No service selected'}
                       </span>
                     </div>
@@ -2294,10 +2300,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </div>
 
                     {filteredOrders.map((ord) => (
-                      <motion.div
+                      <div
                         key={ord.id}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
                         className="rounded-2xl border p-4 sm:p-5 transition-all duration-200 relative overflow-hidden bg-[#1C1C1C] border-[#2A2A2A] text-white hover:border-[#FF3030]/40 shadow-xl"
                       >
                         {/* TOP ROW: Checkbox + ID + Service + Link + Date on Left | Status + Price + Qty + Counts on Right */}
@@ -2331,12 +2335,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               </div>
 
                               {/* Target Link in Red / Coral Accent */}
-                              <div className="flex items-center space-x-1.5 min-w-0">
+                              <div className="flex items-center space-x-1.5 min-w-0 flex-1">
                                 <a 
                                   href={ord.link.startsWith('http') ? ord.link : `https://${ord.link}`} 
                                   target="_blank" 
                                   rel="noreferrer" 
-                                  className={`font-mono text-xs truncate max-w-[280px] sm:max-w-md md:max-w-lg block hover:underline transition-colors font-semibold ${
+                                  className={`font-mono text-xs truncate max-w-full block hover:underline transition-colors font-semibold ${
                                     isDarkMode ? 'text-rose-400 hover:text-rose-300' : 'text-rose-600 hover:text-rose-700'
                                   }`}
                                 >
@@ -2373,7 +2377,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                           </div>
 
                           {/* Right Group: Status Badge + Price + Qty + Start/End/Rem Counters */}
-                          <div className="flex flex-col items-start lg:items-end space-y-1.5 shrink-0 pl-7 lg:pl-0">
+                          <div className="flex flex-col items-start lg:items-end space-y-1.5 shrink-0 pl-0 sm:pl-7 lg:pl-0 w-full lg:w-auto">
                             <div className="flex items-center space-x-3">
                               {/* Status Pill Badge: ● Completed */}
                               <span className={`px-3 py-1 rounded-full text-xs font-black flex items-center space-x-1.5 border shadow-xs ${
@@ -2438,11 +2442,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               ? 'bg-zinc-800/90 border-zinc-700/60' 
                               : 'bg-gray-100 border-gray-200/90'
                           }`}>
-                            <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${ord.percentage}%` }}
-                              transition={{ duration: 0.8, ease: "easeOut" }}
-                              className={`h-full rounded-full ${
+                            <div
+                              style={{ width: `${ord.percentage}%` }}
+                              className={`h-full rounded-full transition-[width] duration-500 ease-out ${
                                 ord.normStatus === 'completed'
                                   ? 'bg-[#00e599] shadow-[0_0_12px_rgba(0,229,153,0.85)]'
                                   : ord.normStatus === 'pending'
@@ -2538,7 +2540,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                             <span>Report Issue</span>
                           </button>
                         </div>
-                      </motion.div>
+                      </div>
                     ))}
                   </div>
                 ) : (
@@ -2815,12 +2817,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   <div className="space-y-3">
                     {tickets.length > 0 ? (
                       tickets.map((t) => (
-                        <div key={t.id} className="p-4 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-xs flex justify-between items-center">
-                          <div>
-                            <div className="font-extrabold text-white">#{t.id} - {t.subject}</div>
-                            <div className="text-[11px] text-gray-400 mt-0.5">{t.message}</div>
+                        <div key={t.id} className="p-4 rounded-2xl bg-[#141414] border border-[#2A2A2A] text-xs flex flex-col sm:flex-row justify-between sm:items-center gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-extrabold text-white break-words">#{t.id} - {t.subject}</div>
+                            <div className="text-[11px] text-gray-400 mt-0.5 break-words">{t.message}</div>
                           </div>
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 self-start sm:self-center ${
                             t.status === 'closed' ? 'bg-[#2A2A2A] text-gray-400' : 'bg-[#FF3030]/20 text-[#FF3030]'
                           }`}>
                             {t.status}
@@ -2864,12 +2866,12 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     HTTP POST
                   </span>
                 </div>
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <input
                     type="text"
                     readOnly
                     value={`${typeof window !== 'undefined' ? window.location.origin : ''}/api/v2`}
-                    className={`flex-1 px-4 py-2.5 rounded-2xl ${
+                    className={`min-w-0 flex-1 px-4 py-2.5 rounded-2xl ${
                       isDarkMode ? 'bg-[#15181E] border-[#272B33] text-emerald-400' : 'bg-white border-gray-300 text-emerald-700'
                     } border font-mono text-xs font-bold select-all`}
                   />
@@ -2881,7 +2883,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       showSuccess('API URL copied to clipboard!');
                       setTimeout(() => setCopiedApiUrl(false), 2000);
                     }}
-                    className={`px-4 py-2.5 rounded-2xl font-extrabold text-xs cursor-pointer flex items-center space-x-1.5 transition-all ${
+                    className={`px-4 py-2.5 rounded-2xl font-extrabold text-xs cursor-pointer flex items-center justify-center space-x-1.5 transition-all shrink-0 ${
                       copiedApiUrl
                         ? 'bg-emerald-600 text-white'
                         : isDarkMode
@@ -2910,44 +2912,46 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <input
                     type="text"
                     readOnly
                     value={user.apiKey || 'No API key generated yet. Click Generate below.'}
-                    className={`flex-1 px-4 py-2.5 rounded-2xl ${
+                    className={`min-w-0 flex-1 px-4 py-2.5 rounded-2xl ${
                       isDarkMode ? 'bg-[#15181E] border-[#272B33] text-gray-100' : 'bg-white border-gray-300 text-gray-900'
                     } border font-mono text-xs font-bold select-all`}
                   />
-                  <button
-                    onClick={() => {
-                      if (user.apiKey) {
-                        navigator.clipboard.writeText(user.apiKey);
-                        setCopiedApiKey(true);
-                        showSuccess('API Key copied to clipboard!');
-                        setTimeout(() => setCopiedApiKey(false), 2000);
-                      }
-                    }}
-                    disabled={!user.apiKey}
-                    className={`px-4 py-2.5 rounded-2xl font-extrabold text-xs cursor-pointer flex items-center space-x-1.5 transition-all ${
-                      copiedApiKey
-                        ? 'bg-emerald-600 text-white'
-                        : isDarkMode
-                        ? 'bg-[#222730] hover:bg-[#2c3340] text-gray-200 border border-[#272B33]'
-                        : 'bg-gray-200 hover:bg-gray-300 text-gray-800'
-                    }`}
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedApiKey ? 'Copied!' : 'Copy'}</span>
-                  </button>
-                  <button
-                    onClick={handleGenerateApiKey}
-                    disabled={generatingApiKey}
-                    className="px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-extrabold text-xs cursor-pointer shadow-md flex items-center space-x-1.5 transition-all shrink-0"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${generatingApiKey ? 'animate-spin' : ''}`} />
-                    <span>{generatingApiKey ? 'Generating...' : user.apiKey ? 'Regenerate' : 'Generate Key'}</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => {
+                        if (user.apiKey) {
+                          navigator.clipboard.writeText(user.apiKey);
+                          setCopiedApiKey(true);
+                          showSuccess('API Key copied to clipboard!');
+                          setTimeout(() => setCopiedApiKey(false), 2000);
+                        }
+                      }}
+                      disabled={!user.apiKey}
+                      className={`flex-1 sm:flex-none px-4 py-2.5 rounded-2xl font-extrabold text-xs cursor-pointer flex items-center justify-center space-x-1.5 transition-all ${
+                        copiedApiKey
+                          ? 'bg-emerald-600 text-white'
+                          : isDarkMode
+                          ? 'bg-[#222730] hover:bg-[#2c3340] text-gray-200 border border-[#272B33]'
+                          : 'bg-gray-200 hover:bg-gray-300 text-gray-800'
+                      }`}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedApiKey ? 'Copied!' : 'Copy'}</span>
+                    </button>
+                    <button
+                      onClick={handleGenerateApiKey}
+                      disabled={generatingApiKey}
+                      className="flex-1 sm:flex-none px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-extrabold text-xs cursor-pointer shadow-md flex items-center justify-center space-x-1.5 transition-all shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${generatingApiKey ? 'animate-spin' : ''}`} />
+                      <span>{generatingApiKey ? 'Generating...' : user.apiKey ? 'Regenerate' : 'Generate Key'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -3005,19 +3009,19 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
               <div className="p-5 rounded-3xl bg-purple-50 border border-purple-200 space-y-3">
                 <div className="text-xs font-extrabold text-purple-900 uppercase tracking-wider">Your Referral Link</div>
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <input
                     type="text"
                     readOnly
                     value={`${window.location.origin}/?ref=${user.id || 15}`}
-                    className="flex-1 px-4 py-2.5 rounded-2xl bg-white border border-purple-300 font-mono text-xs text-gray-900 font-bold"
+                    className="min-w-0 flex-1 px-4 py-2.5 rounded-2xl bg-white border border-purple-300 font-mono text-xs text-gray-900 font-bold"
                   />
                   <button
                     onClick={() => {
                       navigator.clipboard.writeText(`${window.location.origin}/?ref=${user.id || 15}`);
                       showSuccess('Referral link copied!');
                     }}
-                    className="px-4 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs cursor-pointer"
+                    className="px-4 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs cursor-pointer shrink-0"
                   >
                     Copy Link
                   </button>
@@ -3041,8 +3045,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs font-semibold text-gray-700">
+              <div className="overflow-x-auto responsive-table-wrapper touch-scroll-x">
+                <table className="w-full min-w-[480px] text-left text-xs font-semibold text-gray-700">
                   <thead>
                     <tr className="border-b border-gray-200 text-[10px] font-black uppercase text-gray-400">
                       <th className="pb-3">Refill ID</th>
@@ -3241,7 +3245,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                       </div>
                     ))
                   ) : (
-                    <div className="col-span-2 text-center py-12 text-gray-400 text-xs">
+                    <div className="md:col-span-2 text-center py-12 text-gray-400 text-xs">
                       No blog posts published yet. Stay tuned for updates!
                     </div>
                   )}

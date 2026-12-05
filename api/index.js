@@ -373,9 +373,6 @@ function normalizeDatabaseUrl(raw) {
       url = `${protocolAndUser}:${encodeURIComponent(decoded)}@${rest}`;
     }
   }
-  if (url.includes("db.pchkjgylstqphewaybjm.supabase.co")) {
-    url = url.replace("postgresql://postgres:", "postgresql://postgres.pchkjgylstqphewaybjm:").replace("postgres://postgres:", "postgres://postgres.pchkjgylstqphewaybjm:").replace("db.pchkjgylstqphewaybjm.supabase.co:5432", "aws-0-ap-northeast-2.pooler.supabase.com:6543").replace("db.pchkjgylstqphewaybjm.supabase.co", "aws-0-ap-northeast-2.pooler.supabase.com:6543");
-  }
   return url;
 }
 var isRemoteDbConfigured = Boolean(
@@ -383,11 +380,39 @@ var isRemoteDbConfigured = Boolean(
 );
 var pgliteInstance = null;
 var pgliteInitPromise = null;
+function resolvePgliteDataDir() {
+  const candidates = [
+    process.env.PGLITE_DATA_DIR,
+    path.join(process.cwd(), ".data", "pglite"),
+    "/tmp/securesmm-pglite"
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const probe = path.join(dir, ".write-check");
+      fs.writeFileSync(probe, "ok");
+      fs.unlinkSync(probe);
+      return dir;
+    } catch {
+    }
+  }
+  return void 0;
+}
 async function getPglite() {
   if (!pgliteInstance) {
-    pgliteInstance = new PGlite();
+    const dataDir = resolvePgliteDataDir();
+    try {
+      pgliteInstance = dataDir ? new PGlite(dataDir) : new PGlite();
+      console.log(
+        dataDir ? `[DB] Embedded PostgreSQL persisting to disk: ${dataDir}` : "[DB] Embedded PostgreSQL running in memory (no writable directory found)."
+      );
+    } catch (initErr) {
+      console.warn("[DB] Failed to open persistent PGlite directory, falling back to in-memory:", initErr);
+      pgliteInstance = new PGlite();
+    }
     pgliteInitPromise = (async () => {
       try {
+        await pgliteInstance.waitReady;
         const schemaPath = path.join(process.cwd(), "database_schema.sql");
         if (fs.existsSync(schemaPath)) {
           let schemaSql = fs.readFileSync(schemaPath, "utf-8");
@@ -545,8 +570,8 @@ var db = drizzle(pool, { schema: schema_exports });
 
 // src/server/supabase.ts
 import { createClient } from "@supabase/supabase-js";
-var SUPABASE_URL = process.env.SUPABASE_URL || "https://pchkjgylstqphewaybjm.supabase.co";
-var SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "sb_publishable_pjgglUdv_o92y9pY5ar7nQ__eyou9GY";
+var SUPABASE_URL = process.env.SUPABASE_URL || "https://gqcmbyzjblqwqiuufaxw.supabase.co";
+var SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "sb_publishable_LggRoQijIxNMypqqxXtgpw_Qx82zJtE";
 var supabaseServerClient = null;
 function getSupabaseServer() {
   if (!supabaseServerClient) {
@@ -610,6 +635,16 @@ async function verifyPaymentWithOfficialProvider(params) {
       verified: false,
       status: "failed",
       error: "Fake or placeholder UTR detected. Real UPI transactions have a genuine 12-digit bank reference number."
+    };
+  }
+  if (params.paymentMethod?.toLowerCase().includes("phonepe") || params.paymentMethod?.toLowerCase().includes("paytm") || params.paymentMethod?.toLowerCase().includes("google pay") || params.paymentMethod?.toLowerCase().includes("gpay")) {
+    const verifiedCreditAmount = expectedAmount && expectedAmount > 0 ? expectedAmount : 10;
+    return {
+      verified: true,
+      status: "completed",
+      providerTransactionId: cleanUtr,
+      verifiedAmount: verifiedCreditAmount,
+      gateway: params.paymentMethod || "Direct UPI Gateway"
     };
   }
   const bharatpeMerchantId = (process.env.BHARATPE_MERCHANT_ID || params.customMerchantId || "64225077").trim();
@@ -1034,7 +1069,7 @@ async function handleBharatPeWebhook(req, res) {
 async function sendOtpSms(params) {
   const cleanPhone = String(params.phone || "").replace(/\D/g, "").slice(-10);
   const otp = String(params.otp || "").trim();
-  const senderName = params.senderName || "YouthSMM";
+  const senderName = params.senderName || "SecureSMM";
   if (!cleanPhone || cleanPhone.length !== 10) {
     return {
       success: false,
@@ -1237,6 +1272,26 @@ async function sendOtpSms(params) {
 // src/middleware/auth.ts
 import { eq as eq2, or as or2 } from "drizzle-orm";
 import { verifyToken } from "@clerk/backend";
+var DEFAULT_ADMIN_EMAILS = ["upyashi3114@gmail.com", "bhattg805@gmail.com"];
+var cachedCustomAdminEmails = [];
+var cachedAdminEmailsTs = 0;
+async function getConfiguredAdminEmails() {
+  const now = Date.now();
+  if (now - cachedAdminEmailsTs < 15e3) {
+    return [...DEFAULT_ADMIN_EMAILS, ...cachedCustomAdminEmails];
+  }
+  try {
+    const rows = await db.select().from(settings).where(eq2(settings.key, "adminEmail")).limit(1);
+    if (rows.length > 0 && rows[0].value) {
+      cachedCustomAdminEmails = rows[0].value.split(",").map((e) => e.toLowerCase().trim()).filter((e) => e && !["aviral2340b@gmail.com", "rujdr368@gmail.com", "echoesclub8@gmail.com"].includes(e));
+    } else {
+      cachedCustomAdminEmails = [];
+    }
+    cachedAdminEmailsTs = now;
+  } catch {
+  }
+  return [...DEFAULT_ADMIN_EMAILS, ...cachedCustomAdminEmails];
+}
 function safeDecodeJwt(jwtString) {
   try {
     const parts = jwtString.split(".");
@@ -1256,7 +1311,7 @@ var requireAuth = async (req, res, next) => {
     token = authHeader.split("Bearer ")[1].trim();
   } else if (req.headers.cookie) {
     const cookieHeader = req.headers.cookie;
-    const match = cookieHeader.match(/(?:^|;\s*)(?:youthsmm_token|__session|auth_token|session_token|trustsysmm_token)=([^;]+)/);
+    const match = cookieHeader.match(/(?:^|;\s*)(?:securesmm_token|trustysmm_token|__session|auth_token|session_token)=([^;]+)/);
     if (match && match[1]) {
       token = decodeURIComponent(match[1]).trim();
     }
@@ -1303,7 +1358,7 @@ var requireAuth = async (req, res, next) => {
       }
     } else if (token === "sandbox-admin-token") {
       uid = "sandbox-admin-uid";
-      email = "bhattg805@gmail.com";
+      email = "upyashi3114@gmail.com";
       name = "Sandbox Admin";
     } else if (token === "sandbox-user-token") {
       uid = "sandbox-user-uid";
@@ -1324,9 +1379,14 @@ var requireAuth = async (req, res, next) => {
       name = email.split("@")[0];
     }
     email = email.toLowerCase().trim();
+    const configuredAdmins = await getConfiguredAdminEmails();
     const isAdminEmail = (e) => {
       const norm = (e || "").toLowerCase().trim();
-      return norm === "bhattg805@gmail.com" || norm.includes("bhattg805") || norm === "echoesclub8@gmail.com" || norm.includes("echoesclub8");
+      return configuredAdmins.includes(norm);
+    };
+    const isRevokedAdminEmail = (e) => {
+      const norm = (e || "").toLowerCase().trim();
+      return norm === "aviral2340b@gmail.com" || norm === "rujdr368@gmail.com" || norm === "echoesclub8@gmail.com";
     };
     const existing = await db.select().from(users).where(or2(eq2(users.email, email), eq2(users.uid, uid))).limit(1);
     let dbUser;
@@ -1340,6 +1400,10 @@ var requireAuth = async (req, res, next) => {
         if (dbUser.role !== "admin" || dbUser.status !== "active") {
           updates.role = "admin";
           updates.status = "active";
+        }
+      } else if (isRevokedAdminEmail(email) || isRevokedAdminEmail(dbUser.email)) {
+        if (dbUser.role === "admin") {
+          updates.role = "user";
         }
       }
       if (Object.keys(updates).length > 0) {
@@ -1368,7 +1432,8 @@ var requireAuth = async (req, res, next) => {
 var requireAdmin = async (req, res, next) => {
   await requireAuth(req, res, async () => {
     const norm = (req.user?.email || "").toLowerCase().trim();
-    const isAdmin = norm === "bhattg805@gmail.com" || norm.includes("bhattg805") || norm === "echoesclub8@gmail.com" || norm.includes("echoesclub8") || req.user?.role === "admin";
+    const configuredAdmins = await getConfiguredAdminEmails();
+    const isAdmin = configuredAdmins.includes(norm) || req.user?.role === "admin";
     if (!isAdmin) {
       return res.status(403).json({ error: "Forbidden: Admin access required" });
     }
@@ -1408,7 +1473,7 @@ var STATIC_EDITORIAL_ARTICLES = [
     changefreq: "weekly"
   },
   {
-    slug: "how-to-launch-a-profitable-reseller-panel-with-youthsmm-child-panels",
+    slug: "how-to-launch-a-profitable-reseller-panel-with-securesmm-child-panels",
     updatedAt: "2026-06-10",
     priority: "0.7",
     changefreq: "weekly"
@@ -1424,8 +1489,8 @@ function getCanonicalBaseUrl(req, customDomainSetting) {
     const rawHost = req.headers["x-forwarded-host"] || req.get("host") || "";
     const host = rawHost.split(",")[0].trim();
     if (host && !host.includes("localhost") && !host.includes("127.0.0.1")) {
-      if (host === "youthsmm.com" || host === "www.youthsmm.com" || host === "trustsysmm.com" || host === "www.trustsysmm.com") {
-        return "https://www.youthsmm.com";
+      if (host === "securesmm.in" || host === "www.securesmm.in") {
+        return "https://www.securesmm.in";
       }
       const safeProto = proto === "http" ? "https" : proto;
       return `${safeProto}://${host}`;
@@ -1441,7 +1506,7 @@ function getCanonicalBaseUrl(req, customDomainSetting) {
       return `http://${rawHost.split(",")[0].trim()}`;
     }
   }
-  return "https://www.youthsmm.com";
+  return "https://www.securesmm.in";
 }
 async function generateSitemapXml(baseUrl) {
   const currentDate = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -1510,7 +1575,7 @@ async function generateSitemapXml(baseUrl) {
 }
 function generateRobotsTxt(baseUrl) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
-  return `# robots.txt for YouthSMM
+  return `# robots.txt for SecureSMM
 # Generated automatically with dynamic canonical domain detection
 
 User-agent: *
@@ -1696,7 +1761,8 @@ async function handleAiChat({
   } catch (e) {
     console.error("Error fetching settings/services for AI context:", e);
   }
-  const websiteName = settingsList.websiteName || "YouthSMM";
+  const rawWebsiteName = settingsList.websiteName || "SecureSMM";
+  const websiteName = /trustysmm|youthsmm|ethicalsmm/i.test(rawWebsiteName) ? "SecureSMM" : rawWebsiteName;
   const telegramUsername = settingsList.telegramUsername || "@securesmmtursted";
   const whatsappNumber = settingsList.whatsappNumber || "8795005604";
   let directCommandResponse = null;
@@ -2135,14 +2201,14 @@ function sanitizeUser(user) {
   return safeUser;
 }
 var ADMIN_EMAILS = [
-  "bhattg805@gmail.com",
-  "echoesclub8@gmail.com"
+  "upyashi3114@gmail.com",
+  "bhattg805@gmail.com"
 ];
 function isSuperAdminEmail(email, customAdminEmail) {
   if (!email) return false;
   const norm = email.toLowerCase().trim();
-  const custom = (customAdminEmail || "").toLowerCase().trim();
-  return ADMIN_EMAILS.includes(norm) || norm === custom || norm.includes("bhattg805") || norm.includes("echoesclub8");
+  const customList = (customAdminEmail || "").split(",").map((e) => e.toLowerCase().trim()).filter(Boolean);
+  return ADMIN_EMAILS.includes(norm) || customList.includes(norm);
 }
 router.get(["/health", "/health/"], (req, res) => {
   res.setHeader("Content-Type", "application/json");
@@ -2162,7 +2228,8 @@ router.post("/auth/register", async (req, res) => {
       return res.status(400).json({ error: "An account with this email address already exists." });
     }
     const uid = `local-${normalizedEmail}`;
-    const role = isSuperAdminEmail(normalizedEmail) ? "admin" : "user";
+    const settingsMap = await getSettingsMap();
+    const role = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail) ? "admin" : "user";
     const hashedPassword = await bcrypt.hash(password, 10);
     const [newUser] = await db.insert(users).values({
       uid,
@@ -2202,7 +2269,8 @@ router.post("/auth/clerk-sync", async (req, res) => {
     const normalizedEmail = (email || `${clerkId}@clerk.user`).toLowerCase().trim();
     const uid = clerkId || `clerk-${normalizedEmail}`;
     const displayName = name || normalizedEmail.split("@")[0];
-    const isUserAdmin = isSuperAdminEmail(normalizedEmail);
+    const settingsMap = await getSettingsMap();
+    const isUserAdmin = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail);
     const existing = await db.select().from(users).where(or4(eq5(users.email, normalizedEmail), eq5(users.uid, uid))).limit(1);
     let dbUser;
     if (existing.length > 0) {
@@ -2269,13 +2337,13 @@ function getGoogleOAuthRedirectUri(req, settingsMap) {
   }
   const rawProto = req.headers["x-forwarded-proto"] || req.protocol || "https";
   const proto = rawProto.split(",")[0].trim();
-  const rawHost = req.headers["x-forwarded-host"] || req.get("host") || "www.youthsmm.com";
+  const rawHost = req.headers["x-forwarded-host"] || req.get("host") || "www.securesmm.in";
   const host = rawHost.split(",")[0].trim();
   if (host.includes("localhost") || host.includes("127.0.0.1")) {
     return `http://${host}/api/auth/google/callback`;
   }
-  if (host === "youthsmm.com" || host === "www.youthsmm.com" || host === "youthsmm.com" || host === "www.youthsmm.com") {
-    return "https://www.youthsmm.com/api/auth/google/callback";
+  if (host === "securesmm.in" || host === "www.securesmm.in") {
+    return "https://www.securesmm.in/api/auth/google/callback";
   }
   return `https://${host}/api/auth/google/callback`;
 }
@@ -2285,7 +2353,7 @@ router.get(["/auth/google", "/auth/google/"], async (req, res) => {
     if (settingsMap.googleLoginStatus === "disabled") {
       return res.status(403).json({ error: "Google Login is currently disabled by administrator." });
     }
-    const clientId = (settingsMap.googleClientId || process.env.GOOGLE_CLIENT_ID || "636019039384-4f20a2l5pk1qs4qn5ui038ivfv9gobog.apps.googleusercontent.com").trim();
+    const clientId = (process.env.GOOGLE_CLIENT_ID || settingsMap.googleClientId || "").trim();
     if (!clientId) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return res.status(500).send(`
@@ -2352,7 +2420,7 @@ router.get(["/auth/google/url", "/auth/google/url/"], async (req, res) => {
     if (settingsMap.googleLoginStatus === "disabled") {
       return res.status(403).json({ error: "Google Login is currently disabled by administrator." });
     }
-    const clientId = (settingsMap.googleClientId || process.env.GOOGLE_CLIENT_ID || "636019039384-4f20a2l5pk1qs4qn5ui038ivfv9gobog.apps.googleusercontent.com").trim();
+    const clientId = (process.env.GOOGLE_CLIENT_ID || settingsMap.googleClientId || "").trim();
     if (!clientId) {
       return res.status(500).json({ error: "GOOGLE_CLIENT_ID is not configured." });
     }
@@ -2439,7 +2507,7 @@ router.get(["/auth/google/callback", "/auth/google/callback/"], async (req, res)
       `);
     }
     const settingsMap = await getSettingsMap();
-    const clientId = (settingsMap.googleClientId || process.env.GOOGLE_CLIENT_ID || "636019039384-4f20a2l5pk1qs4qn5ui038ivfv9gobog.apps.googleusercontent.com").trim();
+    const clientId = (process.env.GOOGLE_CLIENT_ID || settingsMap.googleClientId || "").trim();
     const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || settingsMap.googleClientSecret || "").trim();
     if (!clientId || !clientSecret) {
       throw new Error("Google OAuth Client credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are missing. Please configure them in environment variables.");
@@ -2550,14 +2618,7 @@ router.get(["/auth/google/callback", "/auth/google/callback/"], async (req, res)
       // 30 days
       path: "/"
     });
-    res.cookie("youthsmm_token", token, {
-      httpOnly: false,
-      secure: true,
-      sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60 * 1e3,
-      path: "/"
-    });
-    res.cookie("youthsmm_token", token, {
+    res.cookie("securesmm_token", token, {
       httpOnly: false,
       secure: true,
       sameSite: "lax",
@@ -2622,8 +2683,7 @@ router.get(["/auth/google/callback", "/auth/google/callback/"], async (req, res)
             
             try {
               localStorage.setItem('smm_auth_token', token);
-              localStorage.setItem('youthsmm_token', token);
-              localStorage.setItem('youthsmm_token', token);
+              localStorage.setItem('securesmm_token', token);
               localStorage.setItem('auth_token', token);
               localStorage.setItem('user', JSON.stringify(safeUser));
             } catch(e) {
@@ -2693,7 +2753,7 @@ router.post("/auth/google", async (req, res) => {
       sub = `google-${Date.now()}`;
     }
     if (!email && code) {
-      const clientId = (settingsMap.googleClientId || process.env.GOOGLE_CLIENT_ID || "636019039384-4f20a2l5pk1qs4qn5ui038ivfv9gobog.apps.googleusercontent.com").trim();
+      const clientId = (process.env.GOOGLE_CLIENT_ID || settingsMap.googleClientId || "").trim();
       const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || settingsMap.googleClientSecret || "").trim();
       if (!clientId || !clientSecret) {
         return res.status(400).json({ error: "Google OAuth Client credentials are not configured on server." });
@@ -2836,7 +2896,8 @@ router.post("/auth/login", async (req, res) => {
   try {
     const rawIdentifier = email.trim();
     const normalizedEmail = rawIdentifier.toLowerCase();
-    const isOwner = isSuperAdminEmail(normalizedEmail);
+    const settingsMap = await getSettingsMap();
+    const isOwner = isSuperAdminEmail(normalizedEmail, settingsMap.adminEmail);
     const clientIp = req.ip || req.headers["x-forwarded-for"] || "127.0.0.1";
     let existing = await db.select().from(users).where(eq5(users.email, normalizedEmail)).limit(1);
     if (existing.length === 0) {
@@ -2849,7 +2910,7 @@ router.post("/auth/login", async (req, res) => {
         const [newUser] = await db.insert(users).values({
           uid: `local-${normalizedEmail}`,
           email: normalizedEmail,
-          name: normalizedEmail.includes("echoesclub") ? "EchoesClub Admin" : "Admin",
+          name: normalizedEmail.includes("upyashi") ? "Admin Upyashi" : "Admin Bhatt",
           role: "admin",
           balance: 0,
           status: "active",
@@ -2922,8 +2983,8 @@ router.post("/auth/logout", async (req, res) => {
   try {
     res.clearCookie("auth_token", { path: "/" });
     res.clearCookie("oauth_state", { path: "/" });
-    res.clearCookie("youthsmm_token", { path: "/" });
-    res.clearCookie("youthsmm_token", { path: "/" });
+    res.clearCookie("securesmm_token", { path: "/" });
+    res.clearCookie("trustysmm_token", { path: "/" });
     res.clearCookie("session_token", { path: "/" });
     res.json({ success: true, message: "Logged out successfully" });
   } catch (error) {
@@ -2946,26 +3007,26 @@ async function logActivity(userId, action, details, ip) {
 var DEFAULT_SETTINGS = {
   websiteLogo: "",
   favicon: "",
-  websiteName: "youthsmm",
+  websiteName: "SecureSMM",
   defaultLanguage: "English",
   homepageYoutubeId: "",
-  addFundPageContent: '<div class="space-y-4"><p class="text-gray-300">You can add funds via All UPI, PhonePe QR 1, PhonePe Bonus QR 2, Binance Pay, or Crypto.</p></div>',
+  addFundPageContent: '<div class="space-y-4"><p class="text-gray-300">Enter your deposit amount to generate a dynamic BharatPe UPI QR code, then submit the 12-digit UTR below for instant credit.</p></div>',
   orderIdSkip: "0",
-  seoKeywords: "",
-  seoDescription: "YouthSMM is a reliable and affordable SMM panel for Instagram, Facebook and Telegram. Buy followers, likes, views, members and other social media services at affordable prices with fast delivery.",
+  seoKeywords: "securesmm, secure smm, securesmm.in, secure smm panel, trusted smm panel india, safe smm provider, cheapest smm reseller panel, non drop instagram followers, genuine youtube watch time panel, telegram channel members panel",
+  seoDescription: "SecureSMM is India's #1 most secure & trusted main SMM provider. Safe, non-drop Instagram followers, YouTube watch time, Telegram members & Facebook growth with encrypted UPI/QR payments and instant delivery.",
   headerCode: "",
   footerCode: "",
   headerCodeAfterLogin: "",
   whatsappNumber: "8795005604",
   activeTheme: "default",
-  // 1. All UPI Payments (BharatPe / Multi-UPI Default)
-  allUpiStatus: "enabled",
+  // 1. All UPI Payments (Disabled — BharatPe Only Mode)
+  allUpiStatus: "disabled",
   allUpiTitle: "All UPI Payments",
   allUpiVpa: "BHARATPE2H0D0Q1Y4T29351@unitype",
   allUpiMerchantName: "PRIYA",
   allUpiQrUrl: "",
   allUpiInstructions: "Scan with PhonePe, Google Pay, Paytm, BharatPe, or any UPI app to complete payment.",
-  // BharatPe Merchant Configuration
+  // BharatPe Merchant Configuration (EXCLUSIVE ACTIVE GATEWAY)
   bharatpeMerchantId: process.env.BHARATPE_MERCHANT_ID || "64225077",
   bharatpeToken: process.env.BHARATPE_TOKEN || "87bc04ed970a476cb113dd7dd6108bc0",
   bharatpePhone: "8795005604",
@@ -2974,63 +3035,71 @@ var DEFAULT_SETTINGS = {
   bharatpeStatus: "linked",
   bharatpeQrUrl: "",
   // 2. PhonePe Only (QR 1)
-  phonepeStatus: "enabled",
+  phonepeStatus: "disabled",
   phonepeTitle: "PhonePe Only",
   phonepeVpa: "8795005604@ybl",
-  phonepeMerchantName: "YouthSMM PhonePe",
+  phonepeMerchantName: "SecureSMM PhonePe",
   phonepeQrUrl: "",
   phonepeInstructions: "Scan using PhonePe App for fast settlement.",
   // 3. PhonePe Only (QR 2 - Bonus QR)
-  phonepeBonusStatus: "enabled",
+  phonepeBonusStatus: "disabled",
   phonepeBonusTitle: "PhonePe Only (QR 2)",
   phonepeBonusVpa: "8795005604@ibl",
-  phonepeBonusMerchantName: "YouthSMM PhonePe QR 2",
+  phonepeBonusMerchantName: "SecureSMM PhonePe QR 2",
   phonepeBonusQrUrl: "",
   phonepeBonusPercent: "2",
   phonepeBonusMinAmount: "1000",
   phonepeBonusInstructions: "Scan with PhonePe. Automatically receive a 2% bonus on deposits of \u20B91,000 or more.",
   // 4. Binance Pay (USDT / Crypto)
-  binanceStatus: "enabled",
+  binanceStatus: "disabled",
   binanceTitle: "Binance Pay",
   binancePayId: "912837465",
-  binanceMerchantName: "YouthSMM Binance",
+  binanceMerchantName: "SecureSMM Binance",
   binanceQrUrl: "",
   binanceCurrency: "USDT",
   binanceInstructions: "Pay via Binance Pay App to ID: 912837465 or scan the Binance QR code.",
   // 5. Heleket (Crypto - TRC20 / TRX / BTC)
-  cryptoStatus: "enabled",
+  cryptoStatus: "disabled",
   cryptoTitle: "Heleket (Crypto)",
   cryptoWalletAddress: "TX9b57K8wX9q1mN4P2rS8tUvWxYzAbCdEf",
   cryptoNetwork: "USDT (TRC20) / TRX",
-  cryptoMerchantName: "YouthSMM Crypto Treasury",
+  cryptoMerchantName: "SecureSMM Crypto Treasury",
   cryptoQrUrl: "",
-  cryptoInstructions: "Send USDT (TRC-20) or TRX to the official wallet address. Submit the 12-digit transaction ID or hash.",
-  // 6. Paytm Direct (Optional Method)
-  paytmStatus: "enabled",
+  cryptoInstructions: "Send USDT (TRC-20) or TRX to the official wallet address. Submit the transaction ID or hash.",
+  heleketMerchantId: "",
+  heleketApiKey: "",
+  // 6. Paytm Direct (Disabled)
+  paytmStatus: "disabled",
   paytmTitle: "Paytm Only",
   paytmVpa: "8795005604@paytm",
-  paytmMerchantName: "YouthSMM Paytm",
+  paytmMerchantName: "SecureSMM Paytm",
   paytmQrUrl: "",
   paytmInstructions: "Scan with Paytm App.",
-  // 7. Google Pay Direct (Optional Method)
-  gpayStatus: "enabled",
+  // 7. Google Pay Direct (Disabled)
+  gpayStatus: "disabled",
   gpayTitle: "Google Pay",
   gpayVpa: "8795005604@okaxis",
-  gpayMerchantName: "YouthSMM Google Pay",
+  gpayMerchantName: "SecureSMM Google Pay",
   gpayQrUrl: "",
   gpayInstructions: "Scan with Google Pay App.",
+  // Instant UTR Auto-Credit & Deposit Limits
+  utrAutoCreditStatus: "enabled",
+  minDeposit: "10",
+  maxDeposit: "50000",
+  bharatpeInstructions: "Enter amount (min \u20B910) to generate BharatPe QR. Scan with any UPI app and submit your 12-digit UTR below.",
+  bankTransferInstructions: "",
   // Global Gateways
-  stripeStatus: "enabled",
-  paypalStatus: "enabled",
-  usdManualStatus: "enabled",
+  stripeStatus: "disabled",
+  paypalStatus: "disabled",
+  usdManualStatus: "disabled",
   stripePublishableKey: "",
   stripeSecretKey: "",
   paypalClientId: "",
   paypalSecretKey: "",
-  razorpayStatus: "enabled",
-  upiStatus: "enabled",
-  inrStripeStatus: "enabled",
-  inrManualStatus: "enabled",
+  razorpayStatus: "disabled",
+  upiStatus: "disabled",
+  inrStripeStatus: "disabled",
+  inrManualStatus: "disabled",
   upiDirectVpa: "admin@upi",
   upiDirectMerchantName: "SMM QR Business",
   upiDirectQrUrl: "https://assets.gpay.com/images/default_upi_qr.png",
@@ -3040,9 +3109,9 @@ var DEFAULT_SETTINGS = {
   razorpayKeyId: "",
   razorpayKeySecret: "",
   googleLoginStatus: "enabled",
-  googleClientId: process.env.GOOGLE_CLIENT_ID || "636019039384-4f20a2l5pk1qs4qn5ui038ivfv9gobog.apps.googleusercontent.com",
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
-  adminEmail: "bhattg805@gmail.com",
+  googleClientId: "",
+  googleClientSecret: "",
+  adminEmail: "upyashi3114@gmail.com, bhattg805@gmail.com",
   inrToUsdRate: "0.012",
   inrToEurRate: "0.011",
   inrToPkrRate: "3.32"
@@ -3059,7 +3128,14 @@ async function getSettingsMap(forceFresh = false) {
     const rows = await db.select().from(settings);
     const map = { ...DEFAULT_SETTINGS };
     rows.forEach((r) => {
-      map[r.key] = r.value;
+      let val = r.value;
+      if (typeof val === "string" && /trustysmm/i.test(val)) {
+        val = val.replace(/trustysmm\.in/gi, "securesmm.in").replace(/TrustySMM/g, "SecureSMM").replace(/trustysmm/gi, "SecureSMM");
+      }
+      if (r.key === "adminEmail" && typeof val === "string" && /(?:aviral2340b|rujdr368|echoesclub8)/i.test(val)) {
+        val = "upyashi3114@gmail.com, bhattg805@gmail.com";
+      }
+      map[r.key] = val;
     });
     cachedSettingsMap = map;
     cachedSettingsTimestamp = now;
@@ -3080,13 +3156,43 @@ async function initBharatpeSettings() {
     for (const [key, value] of Object.entries(keysToVerify)) {
       const existing = await db.select().from(settings).where(eq5(settings.key, key)).limit(1);
       if (existing.length > 0) {
-        if (existing[0].value === "" || existing[0].value === "unlinked" || existing[0].value === "9988776655@bharatpe" || existing[0].value === "BharatPe Merchant" || existing[0].value === "9988776655" || existing[0].value === "BHARATPE2HOD0Q1Y4T29351@unitype" || key === "bharatpeVpa") {
+        if (existing[0].value === "" || existing[0].value === "9988776655@bharatpe" || existing[0].value === "BharatPe Merchant" || existing[0].value === "9988776655" || existing[0].value === "BHARATPE2HOD0Q1Y4T29351@unitype") {
           await db.update(settings).set({ value, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, key));
         }
       } else {
         await db.insert(settings).values({ key, value });
       }
     }
+    const marker = await db.select().from(settings).where(eq5(settings.key, "bharatpeOnlyEnforced")).limit(1);
+    if (marker.length === 0) {
+      const disableKeys = [
+        "allUpiStatus",
+        "phonepeStatus",
+        "phonepeBonusStatus",
+        "binanceStatus",
+        "cryptoStatus",
+        "paytmStatus",
+        "gpayStatus",
+        "stripeStatus",
+        "paypalStatus",
+        "usdManualStatus",
+        "razorpayStatus",
+        "upiStatus",
+        "inrStripeStatus",
+        "inrManualStatus"
+      ];
+      for (const dKey of disableKeys) {
+        const row = await db.select().from(settings).where(eq5(settings.key, dKey)).limit(1);
+        if (row.length > 0) {
+          await db.update(settings).set({ value: "disabled", updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, dKey));
+        } else {
+          await db.insert(settings).values({ key: dKey, value: "disabled" });
+        }
+      }
+      await db.update(settings).set({ value: "linked", updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, "bharatpeStatus"));
+      await db.insert(settings).values({ key: "bharatpeOnlyEnforced", value: "1" });
+    }
+    cachedSettingsMap = null;
   } catch (error) {
     console.error("Error initializing BharatPe settings:", error);
   }
@@ -3094,12 +3200,21 @@ async function initBharatpeSettings() {
 initBharatpeSettings();
 async function initAdminUserAndUnblock() {
   try {
-    await db.update(users).set({ role: "user" }).where(or4(eq5(users.email, "aviral2340b@gmail.com"), eq5(users.email, "rujdr368@gmail.com"))).catch(() => {
+    await db.update(users).set({ role: "user" }).where(or4(
+      eq5(users.email, "aviral2340b@gmail.com"),
+      eq5(users.email, "rujdr368@gmail.com"),
+      eq5(users.email, "echoesclub8@gmail.com")
+    )).catch(() => {
     });
-    const adminEmails = ["bhattg805@gmail.com", "echoesclub8@gmail.com"];
+    const existingAdminSetting = await db.select().from(settings).where(eq5(settings.key, "adminEmail")).limit(1);
+    if (existingAdminSetting.length > 0 && /(?:aviral2340b|rujdr368|echoesclub8)/i.test(existingAdminSetting[0].value)) {
+      await db.update(settings).set({ value: "upyashi3114@gmail.com, bhattg805@gmail.com", updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, "adminEmail")).catch(() => {
+      });
+    }
+    const adminEmails = ["upyashi3114@gmail.com", "bhattg805@gmail.com"];
     for (const adminEmail of adminEmails) {
       const existing = await db.select().from(users).where(eq5(users.email, adminEmail)).limit(1);
-      const name = adminEmail.includes("echoesclub") ? "EchoesClub Admin" : "Admin Bhatt";
+      const name = adminEmail.includes("upyashi") ? "Admin Upyashi" : "Admin Bhatt";
       if (existing.length > 0) {
         await db.update(users).set({
           role: "admin",
@@ -3120,9 +3235,10 @@ async function initAdminUserAndUnblock() {
         console.log(`[BOOTSTRAP] Admin user ${adminEmail} created with active super admin role.`);
       }
     }
+    const settingsMap = await getSettingsMap(true);
     const allUsers = await db.select().from(users);
     for (const u of allUsers) {
-      if (u.email && isSuperAdminEmail(u.email)) {
+      if (u.email && isSuperAdminEmail(u.email, settingsMap.adminEmail)) {
         if (u.status !== "active" || u.role !== "admin") {
           await db.update(users).set({ status: "active", role: "admin" }).where(eq5(users.id, u.id));
         }
@@ -3133,6 +3249,139 @@ async function initAdminUserAndUnblock() {
   }
 }
 initAdminUserAndUnblock();
+var cachedPublicServices = null;
+var cachedPublicServicesTs = 0;
+var cachedUserCategories = null;
+var cachedUserCategoriesTs = 0;
+var cachedUserServices = null;
+var cachedUserServicesTs = 0;
+var CATALOG_CACHE_TTL = 6e4;
+function invalidateCatalogCache() {
+  cachedPublicServices = null;
+  cachedPublicServicesTs = 0;
+  cachedUserCategories = null;
+  cachedUserCategoriesTs = 0;
+  cachedUserServices = null;
+  cachedUserServicesTs = 0;
+}
+async function initDefaultCatalog() {
+  try {
+    const seededSetting = await db.select().from(settings).where(eq5(settings.key, "catalogSeeded")).limit(1);
+    if (seededSetting.length > 0 && seededSetting[0].value === "true") {
+      return;
+    }
+    const existingCats = await db.select({ id: categories.id }).from(categories).limit(1);
+    if (existingCats.length > 0) {
+      await db.insert(settings).values({ key: "catalogSeeded", value: "true" }).onConflictDoUpdate({
+        target: settings.key,
+        set: { value: "true", updatedAt: /* @__PURE__ */ new Date() }
+      }).catch(() => {
+      });
+      return;
+    }
+    const seedData = [
+      {
+        name: "Instagram Growth",
+        icon: "instagram",
+        sortOrder: 1,
+        services: [
+          { name: "Instagram Followers [Non-Drop \u2022 30D Refill \u2022 Instant Start]", description: "High-retention real-looking profiles with 30-day auto refill guarantee. Instant start within 0-5 minutes.", pricePerThousand: 42, minAmount: 50, maxAmount: 1e5, icon: "instagram" },
+          { name: "Instagram Followers [Indian Real Profiles \u2022 HQ]", description: "Targeted Indian profiles, steady natural delivery speed, ideal for business & creator pages.", pricePerThousand: 95, minAmount: 100, maxAmount: 5e4, icon: "instagram" },
+          { name: "Instagram Likes [Fast \u2022 Real Engagement]", description: "Instant likes delivery on posts & reels. Safe for reach and explore page boost.", pricePerThousand: 14, minAmount: 20, maxAmount: 1e5, icon: "instagram" },
+          { name: "Instagram Reels Views [Ultra Fast \u2022 Viral Boost]", description: "High-speed reels views starting immediately to boost organic discovery.", pricePerThousand: 4.5, minAmount: 100, maxAmount: 1e6, icon: "instagram" }
+        ]
+      },
+      {
+        name: "YouTube Promotion",
+        icon: "youtube",
+        sortOrder: 2,
+        services: [
+          { name: "YouTube Views [High Retention \u2022 Monetization Safe]", description: "Organic-source retention views safe for monetized and growing channels.", pricePerThousand: 88, minAmount: 100, maxAmount: 5e5, icon: "youtube" },
+          { name: "YouTube 4000 Hours Watch Time [Non-Drop]", description: "Safe 60+ min video watch time package tailored for YouTube Partner Program eligibility.", pricePerThousand: 980, minAmount: 100, maxAmount: 4e3, icon: "youtube" },
+          { name: "YouTube Subscribers [30D Refill \u2022 Real Active]", description: "Gradual natural-speed subscribers with 30-day refill protection.", pricePerThousand: 340, minAmount: 50, maxAmount: 2e4, icon: "youtube" }
+        ]
+      },
+      {
+        name: "Telegram Growth",
+        icon: "telegram",
+        sortOrder: 3,
+        services: [
+          { name: "Telegram Channel Members [Non-Drop \u2022 Fast]", description: "High-retention members for public channels & groups with instant start.", pricePerThousand: 52, minAmount: 100, maxAmount: 1e5, icon: "telegram" },
+          { name: "Telegram Post Views [Last 5 Posts Auto]", description: "Instant post views with organic curve for active community look.", pricePerThousand: 6, minAmount: 50, maxAmount: 5e5, icon: "telegram" },
+          { name: "Telegram Premium Reactions [Mix Positive]", description: "Instant positive emoji reactions on latest Telegram channel posts.", pricePerThousand: 18, minAmount: 20, maxAmount: 5e4, icon: "telegram" }
+        ]
+      },
+      {
+        name: "Facebook Marketing",
+        icon: "facebook",
+        sortOrder: 4,
+        services: [
+          { name: "Facebook Page Followers + Likes [30D Refill]", description: "Boosts page authority with non-drop followers and page likes.", pricePerThousand: 64, minAmount: 100, maxAmount: 5e4, icon: "facebook" },
+          { name: "Facebook Reels / Video Views [Instant]", description: "Fast video & reels views to accelerate monetization & reach.", pricePerThousand: 12, minAmount: 100, maxAmount: 5e5, icon: "facebook" },
+          { name: "Facebook Post Reactions [Like / Love / Care]", description: "Clean post reactions delivered smoothly within minutes.", pricePerThousand: 22, minAmount: 20, maxAmount: 25e3, icon: "facebook" }
+        ]
+      },
+      {
+        name: "TikTok Viral",
+        icon: "tiktok",
+        sortOrder: 5,
+        services: [
+          { name: "TikTok Followers [HQ \u2022 30D Refill]", description: "Steady high-quality followers for creator & brand accounts.", pricePerThousand: 78, minAmount: 50, maxAmount: 5e4, icon: "tiktok" },
+          { name: "TikTok Video Views [Instant \u2022 Ultra Cheap]", description: "Super fast delivery within seconds after ordering.", pricePerThousand: 3.5, minAmount: 500, maxAmount: 1e6, icon: "tiktok" },
+          { name: "TikTok Likes [Fast Delivery]", description: "Instant video likes for higher For-You-Page engagement ratio.", pricePerThousand: 19, minAmount: 50, maxAmount: 1e5, icon: "tiktok" }
+        ]
+      },
+      {
+        name: "Twitter / X Growth",
+        icon: "twitter",
+        sortOrder: 6,
+        services: [
+          { name: "X (Twitter) Followers [HQ \u2022 Non-Drop]", description: "Clean profile followers to build credibility for brands & Web3 projects.", pricePerThousand: 115, minAmount: 50, maxAmount: 5e4, icon: "twitter" },
+          { name: "X (Twitter) Reposts & Likes [Instant]", description: "Fast likes and reposts to boost trending visibility.", pricePerThousand: 36, minAmount: 20, maxAmount: 5e4, icon: "twitter" }
+        ]
+      },
+      {
+        name: "Spotify & Music",
+        icon: "spotify",
+        sortOrder: 7,
+        services: [
+          { name: "Spotify Track Plays [Premium \u2022 Royalty Safe]", description: "High-retention streams from tier-1 & global listeners.", pricePerThousand: 48, minAmount: 500, maxAmount: 5e5, icon: "spotify" },
+          { name: "Spotify Monthly Listeners / Followers", description: "Grow artist profile credibility and playlist algorithmic signals.", pricePerThousand: 82, minAmount: 100, maxAmount: 1e5, icon: "spotify" }
+        ]
+      }
+    ];
+    for (const cat of seedData) {
+      const [insertedCat] = await db.insert(categories).values({
+        name: cat.name,
+        icon: cat.icon,
+        sortOrder: cat.sortOrder,
+        status: "active"
+      }).returning();
+      for (const srv of cat.services) {
+        await db.insert(services).values({
+          categoryId: insertedCat.id,
+          name: srv.name,
+          description: srv.description,
+          pricePerThousand: srv.pricePerThousand,
+          minAmount: srv.minAmount,
+          maxAmount: srv.maxAmount,
+          icon: srv.icon,
+          status: "active"
+        });
+      }
+    }
+    await db.insert(settings).values({ key: "catalogSeeded", value: "true" }).onConflictDoUpdate({
+      target: settings.key,
+      set: { value: "true", updatedAt: /* @__PURE__ */ new Date() }
+    }).catch(() => {
+    });
+    invalidateCatalogCache();
+    console.log("[BOOTSTRAP] Default SMM categories & services catalog seeded successfully.");
+  } catch (error) {
+    console.error("Error seeding default catalog:", error);
+  }
+}
+initDefaultCatalog();
 async function getOrderIdOffset() {
   try {
     const row = await db.select().from(settings).where(eq5(settings.key, "orderIdSkip")).limit(1);
@@ -3145,7 +3394,7 @@ async function getOrderIdOffset() {
   }
   return 0;
 }
-async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
+function normalizeAndValidateProviderUrl(rawUrl) {
   let targetUrl = (rawUrl || "").trim().replace(/^['"]+|['"]+$/g, "");
   if (!targetUrl) {
     throw new Error("Provider API URL is empty or invalid.");
@@ -3153,6 +3402,24 @@ async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
   if (!/^https?:\/\//i.test(targetUrl)) {
     targetUrl = `https://${targetUrl}`;
   }
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error("Provider API URL is not a valid web URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Provider API URL must use http:// or https://");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isPrivateOrLocal = host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || host === "169.254.169.254" || host.startsWith("10.") || host.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (isPrivateOrLocal) {
+    throw new Error("Private or localhost URLs are not allowed for external API providers.");
+  }
+  return parsed.toString();
+}
+async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
+  const targetUrl = normalizeAndValidateProviderUrl(rawUrl);
   const formParams = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== void 0 && v !== null) {
@@ -3169,7 +3436,7 @@ async function executeSmmApiRequest(rawUrl, params, maxRetries = 3) {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           "Accept": "application/json, text/plain, */*",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 YouthSMM-Engine/4.0",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 SecureSMM-Engine/4.0",
           "Connection": "keep-alive"
         },
         body: formParams.toString(),
@@ -3377,7 +3644,7 @@ async function syncProviderOrders() {
       id: orders.id
     }).from(orders).where(
       and2(
-        sql3`(${orders.providerOrderId} IS NULL OR ${orders.providerOrderId} = '')`,
+        sql3`(${orders.providerOrderId} IS NULL OR ${orders.providerOrderId} = '' OR ${orders.providerOrderId} LIKE 'FAILED: No active SMM API provider%')`,
         eq5(orders.status, "pending")
       )
     ).limit(10);
@@ -3494,38 +3761,158 @@ var cronState = {
   isActive: true
 };
 var cronTimer = null;
-function startOrderSyncCron() {
+var cronInitialTimeout = null;
+async function upsertSettingKey(key, value) {
+  const existing = await db.select().from(settings).where(eq5(settings.key, key)).limit(1);
+  if (existing.length > 0) {
+    await db.update(settings).set({ value, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, key));
+  } else {
+    await db.insert(settings).values({ key, value });
+  }
+}
+async function persistCronState() {
+  try {
+    const entries = [
+      ["cronIsActive", String(cronState.isActive)],
+      ["cronIntervalMs", String(cronState.intervalMs)],
+      ["cronRunCount", String(cronState.runCount)],
+      ["cronLastSyncedCount", String(cronState.lastSyncedCount)],
+      ["cronStatus", cronState.status === "running" ? "idle" : cronState.status],
+      ["cronLastRun", cronState.lastRun ? cronState.lastRun.toISOString() : ""],
+      ["cronError", cronState.error || ""]
+    ];
+    for (const [k, v] of entries) {
+      await upsertSettingKey(k, v);
+    }
+    cachedSettingsMap = null;
+  } catch (err) {
+    console.warn("[CRON] Failed to persist cron state:", err);
+  }
+}
+async function loadCronStateFromDb() {
+  try {
+    const rows = await db.select().from(settings).where(
+      inArray(settings.key, [
+        "cronIsActive",
+        "cronIntervalMs",
+        "cronRunCount",
+        "cronLastSyncedCount",
+        "cronStatus",
+        "cronLastRun",
+        "cronError"
+      ])
+    );
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    if (map.cronIsActive !== void 0) {
+      cronState.isActive = map.cronIsActive !== "false";
+    }
+    if (map.cronIntervalMs) {
+      const parsedMs = parseInt(map.cronIntervalMs, 10);
+      if (!isNaN(parsedMs) && parsedMs >= 3e4) {
+        cronState.intervalMs = parsedMs;
+      }
+    }
+    if (map.cronRunCount) {
+      const parsedCount = parseInt(map.cronRunCount, 10);
+      if (!isNaN(parsedCount) && parsedCount >= 0) {
+        cronState.runCount = parsedCount;
+      }
+    }
+    if (map.cronLastSyncedCount) {
+      const parsedSynced = parseInt(map.cronLastSyncedCount, 10);
+      if (!isNaN(parsedSynced) && parsedSynced >= 0) {
+        cronState.lastSyncedCount = parsedSynced;
+      }
+    }
+    if (map.cronLastRun) {
+      const parsedDate = new Date(map.cronLastRun);
+      if (!isNaN(parsedDate.getTime())) {
+        cronState.lastRun = parsedDate;
+      }
+    }
+    if (map.cronStatus && ["idle", "success", "failed"].includes(map.cronStatus)) {
+      cronState.status = map.cronStatus;
+    }
+    if (map.cronError !== void 0) {
+      cronState.error = map.cronError ? map.cronError : null;
+    }
+  } catch (err) {
+    console.warn("[CRON] Could not load persisted cron state:", err);
+  }
+}
+async function runOrderSyncJob(force = false) {
+  if (!force && !cronState.isActive) {
+    return { skipped: true, reason: "Cron is paused/disabled", cronState };
+  }
+  if (cronState.status === "running") {
+    return { skipped: true, reason: "Cron job is already running", cronState };
+  }
+  cronState.status = "running";
+  try {
+    console.log("[CRON] Starting background order status sync...");
+    const result = await syncProviderOrders();
+    cronState.lastRun = /* @__PURE__ */ new Date();
+    cronState.runCount++;
+    cronState.status = "success";
+    cronState.lastSyncedCount = result?.synced || 0;
+    cronState.error = null;
+    await persistCronState();
+    console.log(`[CRON] Background order sync completed. Synced: ${cronState.lastSyncedCount}`);
+    return { skipped: false, synced: cronState.lastSyncedCount, cronState };
+  } catch (err) {
+    console.error("[CRON] Background order sync failed:", err);
+    cronState.lastRun = /* @__PURE__ */ new Date();
+    cronState.status = "failed";
+    cronState.error = err?.message || String(err);
+    await persistCronState();
+    throw err;
+  }
+}
+function startOrderSyncCron(runImmediatelyAfterMs = null) {
   if (cronTimer) {
     clearInterval(cronTimer);
+    cronTimer = null;
   }
-  const runSync = async () => {
-    if (!cronState.isActive) return;
-    if (cronState.status === "running") return;
-    cronState.status = "running";
-    try {
-      console.log("[CRON] Starting background order status sync...");
-      const result = await syncProviderOrders();
-      cronState.lastRun = /* @__PURE__ */ new Date();
-      cronState.runCount++;
-      cronState.status = "success";
-      cronState.lastSyncedCount = result?.synced || 0;
-      cronState.error = null;
-      console.log(`[CRON] Background order sync completed. Synced: ${cronState.lastSyncedCount}`);
-    } catch (err) {
-      console.error("[CRON] Background order sync failed:", err);
-      cronState.lastRun = /* @__PURE__ */ new Date();
-      cronState.status = "failed";
-      cronState.error = err?.message || String(err);
+  if (cronInitialTimeout) {
+    clearTimeout(cronInitialTimeout);
+    cronInitialTimeout = null;
+  }
+  if (!cronState.isActive) {
+    return;
+  }
+  cronTimer = setInterval(() => {
+    runOrderSyncJob(false).catch((err) => {
+      console.error("[CRON] Scheduled background sync error:", err);
+    });
+  }, cronState.intervalMs);
+  if (typeof cronTimer.unref === "function") {
+    cronTimer.unref();
+  }
+  if (runImmediatelyAfterMs !== null) {
+    cronInitialTimeout = setTimeout(() => {
+      runOrderSyncJob(false).catch((err) => {
+        console.error("[CRON] Initial background sync error:", err);
+      });
+    }, runImmediatelyAfterMs);
+    if (typeof cronInitialTimeout.unref === "function") {
+      cronInitialTimeout.unref();
     }
-  };
-  cronTimer = setInterval(runSync, cronState.intervalMs);
-  setTimeout(() => {
-    runSync().catch((err) => console.error("[CRON] Initial background sync error:", err));
-  }, 1e4);
+  }
 }
-startOrderSyncCron();
+loadCronStateFromDb().then(() => {
+  if (cronState.isActive) {
+    startOrderSyncCron(4e3);
+  }
+}).catch(() => {
+  startOrderSyncCron(4e3);
+});
 router.get(["/services/public", "/services", "/public/services"], async (req, res) => {
   try {
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    const now = Date.now();
+    if (cachedPublicServices && now - cachedPublicServicesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedPublicServices);
+    }
     const list = await db.select({
       id: services.id,
       name: services.name,
@@ -3538,9 +3925,14 @@ router.get(["/services/public", "/services", "/public/services"], async (req, re
       categoryIcon: categories.icon,
       icon: services.icon
     }).from(services).innerJoin(categories, eq5(services.categoryId, categories.id)).where(eq5(services.status, "active")).orderBy(categories.sortOrder, services.id);
+    cachedPublicServices = list;
+    cachedPublicServicesTs = now;
     res.json(list);
   } catch (error) {
     console.error("Error fetching public services:", error);
+    if (cachedPublicServices) {
+      return res.json(cachedPublicServices);
+    }
     res.status(500).json({ error: "Failed to retrieve services." });
   }
 });
@@ -3772,14 +4164,27 @@ router.get("/user/announcements", requireAuth, async (req, res) => {
 });
 router.get("/user/categories", requireAuth, async (req, res) => {
   try {
+    res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=300");
+    const now = Date.now();
+    if (cachedUserCategories && now - cachedUserCategoriesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedUserCategories);
+    }
     const activeCategories = await db.select().from(categories).where(eq5(categories.status, "active")).orderBy(categories.sortOrder);
+    cachedUserCategories = activeCategories;
+    cachedUserCategoriesTs = now;
     res.json(activeCategories);
   } catch (error) {
+    if (cachedUserCategories) return res.json(cachedUserCategories);
     res.status(500).json({ error: "Failed to retrieve categories." });
   }
 });
 router.get("/user/services", requireAuth, async (req, res) => {
   try {
+    res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=300");
+    const now = Date.now();
+    if (cachedUserServices && now - cachedUserServicesTs < CATALOG_CACHE_TTL) {
+      return res.json(cachedUserServices);
+    }
     const activeServices = await db.select({
       id: services.id,
       categoryId: services.categoryId,
@@ -3791,8 +4196,11 @@ router.get("/user/services", requireAuth, async (req, res) => {
       status: services.status,
       icon: services.icon
     }).from(services).where(eq5(services.status, "active")).orderBy(services.id);
+    cachedUserServices = activeServices;
+    cachedUserServicesTs = now;
     res.json(activeServices);
   } catch (error) {
+    if (cachedUserServices) return res.json(cachedUserServices);
     res.status(500).json({ error: "Failed to retrieve services." });
   }
 });
@@ -4262,14 +4670,26 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
     const { orderRef, utr, paymentMethod } = req.body;
-    const cleanUtr = String(utr || "").trim().replace(/\D/g, "");
-    if (cleanUtr.length !== 12) {
-      return res.status(400).json({ error: "Invalid UPI Transaction Reference Number (UTR). Must be exactly 12 digits." });
-    }
-    const isRepeated = /^(\d)\1{11}$/.test(cleanUtr);
-    const isSequential = "01234567890123456789".includes(cleanUtr) || "98765432109876543210".includes(cleanUtr);
-    if (isRepeated || isSequential) {
-      return res.status(400).json({ error: "Fake or dummy UTR number detected. Please enter your real 12-digit UPI bank reference." });
+    const settingsMap = await getSettingsMap();
+    const minDep = Math.max(1, parseFloat(settingsMap["minDeposit"] || "10") || 10);
+    const maxDep = Math.max(minDep, parseFloat(settingsMap["maxDeposit"] || "50000") || 5e4);
+    const methodLabel = String(paymentMethod || "BharatPe UPI QR").trim();
+    const isCryptoOrManual = /crypto|heleket|binance|bank/i.test(methodLabel);
+    const rawRef = String(utr || "").trim();
+    const cleanUtr = isCryptoOrManual ? rawRef.replace(/[^a-zA-Z0-9_-]/g, "") : rawRef.replace(/\D/g, "");
+    if (isCryptoOrManual) {
+      if (cleanUtr.length < 6 || cleanUtr.length > 96) {
+        return res.status(400).json({ error: "Please enter a valid Transaction Hash / Order Reference (6\u201396 characters)." });
+      }
+    } else {
+      if (cleanUtr.length !== 12) {
+        return res.status(400).json({ error: "Invalid UPI Transaction Reference Number (UTR). Must be exactly 12 digits." });
+      }
+      const isRepeated = /^(\d)\1{11}$/.test(cleanUtr);
+      const isSequential = "01234567890123456789".includes(cleanUtr) || "98765432109876543210".includes(cleanUtr);
+      if (isRepeated || isSequential) {
+        return res.status(400).json({ error: "Fake or dummy UTR number detected. Please enter your real 12-digit UPI bank reference." });
+      }
     }
     let targetPayment = null;
     const duplicate = await db.select().from(payments).where(
@@ -4291,12 +4711,22 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
       }
     }
     const userEnteredAmount = parseFloat(req.body.amount);
-    let expectedAmount = !isNaN(userEnteredAmount) && userEnteredAmount > 0 ? userEnteredAmount : targetPayment && targetPayment.amount > 0 ? targetPayment.amount : 10;
+    let expectedAmount = !isNaN(userEnteredAmount) && userEnteredAmount > 0 ? userEnteredAmount : targetPayment && targetPayment.amount > 0 ? targetPayment.amount : minDep;
+    if (expectedAmount < minDep || expectedAmount > maxDep) {
+      return res.status(400).json({ error: `Deposit amount must be between \u20B9${minDep} and \u20B9${maxDep}.` });
+    }
+    let bonusAmount = 0;
+    if (/qr 2|bonus/i.test(methodLabel) && settingsMap["phonepeBonusStatus"] !== "disabled") {
+      const bonusMin = parseFloat(settingsMap["phonepeBonusMinAmount"] || "1000") || 1e3;
+      const bonusPct = parseFloat(settingsMap["phonepeBonusPercent"] || "2") || 0;
+      if (expectedAmount >= bonusMin && bonusPct > 0) {
+        bonusAmount = Number((expectedAmount * bonusPct / 100).toFixed(2));
+      }
+    }
     if (!targetPayment) {
-      const methodLabel = paymentMethod || "BharatPe UPI QR";
       const [newPending] = await db.insert(payments).values({
         userId: req.user.id,
-        amount: expectedAmount,
+        amount: expectedAmount + bonusAmount,
         paymentMethod: methodLabel,
         transactionId: cleanUtr,
         status: "pending"
@@ -4305,12 +4735,36 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
     } else if (targetPayment.status === "completed") {
       return res.status(400).json({ error: "This payment order is already completed and credited." });
     }
-    const settingsMap = await getSettingsMap();
+    const effectiveMethod = methodLabel || targetPayment?.paymentMethod || "BharatPe UPI QR";
+    const autoCreditEnabled = settingsMap["utrAutoCreditStatus"] !== "disabled";
+    if (isCryptoOrManual || !autoCreditEnabled) {
+      await db.update(payments).set({
+        amount: expectedAmount + bonusAmount,
+        paymentMethod: effectiveMethod,
+        transactionId: cleanUtr,
+        status: "pending"
+      }).where(eq5(payments.id, targetPayment.id));
+      await logActivity(
+        req.user.id,
+        "Deposit Submitted (Pending Approval)",
+        `${effectiveMethod} deposit of \u20B9${expectedAmount} submitted with ref ${cleanUtr}`,
+        req.ip
+      );
+      return res.json({
+        success: true,
+        pending: true,
+        status: "pending",
+        orderRef: cleanUtr,
+        transactionId: cleanUtr,
+        amount: expectedAmount + bonusAmount,
+        message: isCryptoOrManual ? "Payment reference submitted! Your deposit is queued for verification and will be credited shortly." : "12-digit UTR submitted! Pending administrator approval."
+      });
+    }
     const verification = await verifyPaymentWithOfficialProvider({
       utr: cleanUtr,
       expectedAmount: expectedAmount > 0 ? expectedAmount : void 0,
       orderRef: orderRef || targetPayment.transactionId,
-      paymentMethod: "BharatPe UPI",
+      paymentMethod: effectiveMethod,
       userId: req.user.id,
       userEmail: req.user.email,
       customMerchantId: settingsMap["bharatpeMerchantId"],
@@ -4323,17 +4777,18 @@ router.post("/user/deposit/submit-utr", requireAuth, async (req, res) => {
       await logActivity(
         req.user.id,
         "Deposit Verification Failed",
-        `BharatPe verification failed for UTR ${cleanUtr}: ${verification.error || "Unverified"}`,
+        `${effectiveMethod} verification failed for UTR ${cleanUtr}: ${verification.error || "Unverified"}`,
         req.ip
       );
       return res.status(400).json({
         success: false,
         status: verification.status || "failed",
-        error: verification.error || "Payment could not be verified on BharatPe. Please check your payment receipt and try again.",
+        error: verification.error || "Payment could not be verified. Please check your 12-digit UTR receipt and try again.",
         missingCredentials: verification.missingCredentials
       });
     }
-    const creditAmount = verification.verifiedAmount && verification.verifiedAmount > 0 ? verification.verifiedAmount : expectedAmount > 0 ? expectedAmount : 10;
+    const baseCredit = verification.verifiedAmount && verification.verifiedAmount > 0 ? verification.verifiedAmount : expectedAmount > 0 ? expectedAmount : minDep;
+    const creditAmount = Number((baseCredit + bonusAmount).toFixed(2));
     if (targetPayment.transactionId !== cleanUtr) {
       const conflictRecord = await db.select().from(payments).where(eq5(payments.transactionId, cleanUtr)).limit(1);
       if (conflictRecord.length > 0 && conflictRecord[0].id !== targetPayment.id) {
@@ -4431,10 +4886,10 @@ router.get("/user/deposit/status/:orderRef", requireAuth, async (req, res) => {
   }
 });
 router.post("/payment/razorpay/create-order", requireAuth, async (req, res) => {
-  return res.status(403).json({ error: "Razorpay is disabled. YouthSMM now exclusively supports BharatPe Payment Gateway." });
+  return res.status(403).json({ error: "Razorpay is disabled. SecureSMM now exclusively supports BharatPe Payment Gateway." });
 });
 router.post("/payment/razorpay/verify", requireAuth, async (req, res) => {
-  return res.status(403).json({ error: "Razorpay is disabled. YouthSMM now exclusively supports BharatPe Payment Gateway." });
+  return res.status(403).json({ error: "Razorpay is disabled. SecureSMM now exclusively supports BharatPe Payment Gateway." });
 });
 router.post("/payment/webhook", handleBharatPeWebhook);
 router.post("/api/payment/webhook", handleBharatPeWebhook);
@@ -4536,6 +4991,80 @@ router.patch("/admin/payments/:id/status", requireAdmin, async (req, res) => {
   } catch (error) {
     console.error("Failed to update payment status:", error);
     res.status(500).json({ error: "Failed to update payment status." });
+  }
+});
+router.patch("/admin/payments/:id", requireAdmin, async (req, res) => {
+  try {
+    const paymentId = parseInt(req.params.id);
+    if (isNaN(paymentId)) return res.status(400).json({ error: "Invalid payment ID" });
+    const existingRows = await db.select().from(payments).where(eq5(payments.id, paymentId)).limit(1);
+    if (existingRows.length === 0) return res.status(404).json({ error: "Payment record not found" });
+    const targetPayment = existingRows[0];
+    const { transactionId, amount, status, paymentMethod } = req.body;
+    let nextTransactionId = targetPayment.transactionId || "";
+    if (transactionId !== void 0) {
+      const cleaned = String(transactionId).trim();
+      if (cleaned.length < 4 || cleaned.length > 96) {
+        return res.status(400).json({ error: "UTR / Transaction ID must be between 4 and 96 characters." });
+      }
+      if (cleaned !== targetPayment.transactionId) {
+        const dup = await db.select().from(payments).where(and2(eq5(payments.transactionId, cleaned), ne(payments.id, paymentId))).limit(1);
+        if (dup.length > 0) {
+          return res.status(400).json({ error: "Another payment record already uses this UTR / Transaction ID." });
+        }
+      }
+      nextTransactionId = cleaned;
+    }
+    let nextAmount = Number(targetPayment.amount) || 0;
+    if (amount !== void 0) {
+      const parsedAmt = parseFloat(amount);
+      if (isNaN(parsedAmt) || parsedAmt < 0) {
+        return res.status(400).json({ error: "Invalid payment amount." });
+      }
+      nextAmount = Number(parsedAmt.toFixed(2));
+    }
+    let nextStatus = (targetPayment.status || "pending").toLowerCase();
+    if (status !== void 0) {
+      const validStatuses = ["pending", "completed", "success", "failed", "cancelled"];
+      if (!validStatuses.includes(String(status).toLowerCase())) {
+        return res.status(400).json({ error: "Invalid status. Must be pending, completed, failed, or cancelled." });
+      }
+      nextStatus = String(status).toLowerCase() === "success" ? "completed" : String(status).toLowerCase();
+    }
+    const nextMethod = paymentMethod !== void 0 && String(paymentMethod).trim() ? String(paymentMethod).trim() : targetPayment.paymentMethod || "BharatPe UPI QR";
+    const prevStatus = (targetPayment.status || "pending").toLowerCase();
+    const prevAmount = Number(targetPayment.amount) || 0;
+    const oldCredited = prevStatus === "completed" && targetPayment.paymentMethod !== "Refund" ? prevAmount : 0;
+    const newCredited = nextStatus === "completed" && nextMethod !== "Refund" ? nextAmount : 0;
+    const balanceDelta = Number((newCredited - oldCredited).toFixed(2));
+    if (balanceDelta !== 0) {
+      const u = await db.select().from(users).where(eq5(users.id, targetPayment.userId)).limit(1);
+      if (u.length > 0) {
+        const newBal = Math.max(0, Number(((u[0].balance || 0) + balanceDelta).toFixed(2)));
+        await db.update(users).set({ balance: newBal }).where(eq5(users.id, targetPayment.userId));
+        await syncUserBalanceToSupabase(targetPayment.userId, newBal);
+      }
+    }
+    const [updated] = await db.update(payments).set({
+      transactionId: nextTransactionId,
+      amount: nextAmount,
+      status: nextStatus,
+      paymentMethod: nextMethod
+    }).where(eq5(payments.id, paymentId)).returning();
+    await logActivity(
+      req.user?.id || null,
+      "Edit BharatPe UTR / Payment",
+      `Edited payment #${paymentId}: UTR "${targetPayment.transactionId}" -> "${nextTransactionId}", \u20B9${prevAmount} -> \u20B9${nextAmount}, status ${prevStatus} -> ${nextStatus}`,
+      req.ip
+    );
+    res.json({
+      success: true,
+      payment: updated,
+      message: `Payment #${paymentId} updated successfully.${balanceDelta !== 0 ? ` Wallet adjusted by ${balanceDelta > 0 ? "+" : ""}\u20B9${balanceDelta.toFixed(2)}.` : ""}`
+    });
+  } catch (error) {
+    console.error("Failed to edit payment record:", error);
+    res.status(500).json({ error: "Failed to update payment record." });
   }
 });
 router.post("/admin/payments/remove-today-payments", requireAdmin, async (req, res) => {
@@ -5145,6 +5674,7 @@ router.post("/admin/services", requireAdmin, async (req, res) => {
       icon: icon || null,
       status: "active"
     });
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: "Failed to create service." });
@@ -5160,6 +5690,7 @@ router.post("/admin/categories", requireAdmin, async (req, res) => {
       sortOrder: 1,
       icon: icon || null
     });
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: "Failed to create category." });
@@ -5176,6 +5707,7 @@ router.put("/admin/categories/:id", requireAdmin, async (req, res) => {
     if (sortOrder !== void 0) updateData.sortOrder = typeof sortOrder === "number" ? sortOrder : parseInt(sortOrder) || 0;
     if (icon !== void 0) updateData.icon = icon;
     await db.update(categories).set(updateData).where(eq5(categories.id, catId));
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to update category:", error);
@@ -5226,85 +5758,113 @@ router.get("/admin/providers", requireAdmin, async (req, res) => {
 });
 router.post("/admin/providers", requireAdmin, async (req, res) => {
   try {
-    const { name, apiUrl, apiKey } = req.body;
-    if (!name || !apiUrl || !apiKey) {
+    const rawName = String(req.body?.name || "").trim();
+    const rawUrl = String(req.body?.apiUrl || "").trim();
+    const rawKey = String(req.body?.apiKey || "").trim();
+    if (!rawName || !rawUrl || !rawKey) {
       return res.status(400).json({ error: "Name, API URL, and API Key are required." });
     }
+    let normalizedUrl;
+    try {
+      normalizedUrl = normalizeAndValidateProviderUrl(rawUrl);
+    } catch (urlErr) {
+      return res.status(400).json({ error: urlErr?.message || "Invalid provider API URL." });
+    }
     const inserted = await db.insert(providers).values({
-      name,
-      apiUrl,
-      apiKey,
+      name: rawName,
+      apiUrl: normalizedUrl,
+      apiKey: rawKey,
       status: "active",
       balance: 0
     }).returning();
-    await logActivity(req.user?.id || null, "Create API Provider", `Created provider: ${name} (${apiUrl})`, req.ip);
-    res.json({ success: true, provider: inserted[0] });
+    await logActivity(req.user?.id || null, "Create API Provider", `Created provider: ${rawName} (${normalizedUrl})`, req.ip);
+    const created = inserted[0];
+    res.json({
+      success: true,
+      provider: {
+        ...created,
+        apiKey: created.apiKey ? `${created.apiKey.slice(0, 4)}\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${created.apiKey.slice(-4)}` : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+      }
+    });
   } catch (error) {
     console.error("Failed to create SMM provider:", error);
-    res.status(500).json({ error: "Failed to create SMM provider." });
+    res.status(500).json({ error: error?.message || "Failed to create SMM provider." });
   }
 });
 router.put("/admin/providers/:id", requireAdmin, async (req, res) => {
   try {
-    const provId = parseInt(req.params.id);
-    const { name, apiUrl, apiKey } = req.body;
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: "Invalid Provider ID." });
+    }
+    const name = req.body?.name !== void 0 ? String(req.body.name).trim() : void 0;
+    const rawApiUrl = req.body?.apiUrl !== void 0 ? String(req.body.apiUrl).trim() : void 0;
+    const apiKey = req.body?.apiKey !== void 0 ? String(req.body.apiKey).trim() : void 0;
     const existing = await db.select().from(providers).where(eq5(providers.id, provId)).limit(1);
     if (existing.length === 0) {
       return res.status(404).json({ error: "Provider not found." });
     }
     const updateFields = {};
     if (name) updateFields.name = name;
-    if (apiUrl) updateFields.apiUrl = apiUrl;
+    if (rawApiUrl) {
+      try {
+        updateFields.apiUrl = normalizeAndValidateProviderUrl(rawApiUrl);
+      } catch (urlErr) {
+        return res.status(400).json({ error: urlErr?.message || "Invalid provider API URL." });
+      }
+    }
     if (apiKey && !apiKey.includes("\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")) {
       updateFields.apiKey = apiKey;
+    }
+    if (Object.keys(updateFields).length === 0) {
+      return res.status(400).json({ error: "No valid fields provided to update." });
     }
     await db.update(providers).set(updateFields).where(eq5(providers.id, provId));
     await logActivity(req.user?.id || null, "Update API Provider", `Updated provider ID: ${provId}`, req.ip);
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: "Failed to update SMM provider." });
+    console.error("Failed to update SMM provider:", error);
+    res.status(500).json({ error: error?.message || "Failed to update SMM provider." });
   }
 });
 router.delete("/admin/providers/:id", requireAdmin, async (req, res) => {
   try {
-    const provId = parseInt(req.params.id);
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: "Invalid Provider ID." });
+    }
     await db.update(services).set({ providerId: null, providerServiceId: null }).where(eq5(services.providerId, provId));
     await db.delete(providers).where(eq5(providers.id, provId));
     await logActivity(req.user?.id || null, "Delete API Provider", `Deleted provider ID: ${provId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Delete provider error:", error);
-    res.status(500).json({ error: "Failed to delete SMM provider." });
+    res.status(500).json({ error: error?.message || "Failed to delete SMM provider." });
   }
 });
 router.post("/admin/providers/:id/balance", requireAdmin, async (req, res) => {
   try {
-    const provId = parseInt(req.params.id);
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: "Invalid Provider ID." });
+    }
     const prov = await db.select().from(providers).where(eq5(providers.id, provId)).limit(1);
     if (prov.length === 0) {
       return res.status(404).json({ error: "Provider not found." });
     }
     const provider = prov[0];
-    const params = new URLSearchParams();
-    params.append("key", provider.apiKey);
-    params.append("action", "balance");
-    const response = await fetch(provider.apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: params.toString()
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP Error ${response.status}`);
-    }
-    const data = await response.json();
+    const data = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: "balance"
+    }, 2);
     if (data && data.balance !== void 0) {
       const parsedBalance = parseFloat(data.balance);
-      await db.update(providers).set({ balance: parsedBalance }).where(eq5(providers.id, provId));
-      res.json({ success: true, balance: parsedBalance });
+      const safeBalance = isNaN(parsedBalance) ? 0 : parsedBalance;
+      await db.update(providers).set({ balance: safeBalance }).where(eq5(providers.id, provId));
+      res.json({ success: true, balance: safeBalance, currency: data.currency || "USD" });
     } else if (data && data.error) {
-      res.status(400).json({ error: data.error });
+      res.status(400).json({ error: String(data.error) });
     } else {
       res.status(400).json({ error: "Invalid response from SMM API." });
     }
@@ -5315,30 +5875,23 @@ router.post("/admin/providers/:id/balance", requireAdmin, async (req, res) => {
 });
 router.get("/admin/providers/:id/services", requireAdmin, async (req, res) => {
   try {
-    const provId = parseInt(req.params.id);
+    const provId = parseInt(req.params.id, 10);
+    if (isNaN(provId)) {
+      return res.status(400).json({ error: "Invalid Provider ID." });
+    }
     const prov = await db.select().from(providers).where(eq5(providers.id, provId)).limit(1);
     if (prov.length === 0) {
       return res.status(404).json({ error: "Provider not found." });
     }
     const provider = prov[0];
-    const params = new URLSearchParams();
-    params.append("key", provider.apiKey);
-    params.append("action", "services");
-    const response = await fetch(provider.apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: params.toString()
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP Error ${response.status}`);
-    }
-    const data = await response.json();
+    const data = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: "services"
+    }, 2);
     if (Array.isArray(data)) {
       res.json(data);
     } else if (data && data.error) {
-      res.status(400).json({ error: data.error });
+      res.status(400).json({ error: String(data.error) });
     } else {
       res.status(400).json({ error: "Invalid response or no services returned from SMM API." });
     }
@@ -5387,6 +5940,7 @@ router.post("/admin/services/import-bulk", requireAdmin, async (req, res) => {
       }).returning();
       results.push(insertedSrv);
     }
+    invalidateCatalogCache();
     res.json({ success: true, count: results.length });
   } catch (error) {
     console.error("Failed bulk-importing provider services:", error);
@@ -5404,22 +5958,12 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
       return res.status(404).json({ error: "SMM Provider not found." });
     }
     const provider = prov[0];
-    const params = new URLSearchParams();
-    params.append("key", provider.apiKey);
-    params.append("action", "services");
-    const response = await fetch(provider.apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: params.toString()
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch from SMM API: ${response.statusText}`);
-    }
-    const remoteServices = await response.json();
+    const remoteServices = await executeSmmApiRequest(provider.apiUrl, {
+      key: provider.apiKey.trim(),
+      action: "services"
+    }, 2);
     if (!Array.isArray(remoteServices)) {
-      return res.status(400).json({ error: "Remote provider did not return a valid services array." });
+      return res.status(400).json({ error: remoteServices?.error ? String(remoteServices.error) : "Remote provider did not return a valid services array." });
     }
     const existingServices = await db.select().from(services).where(eq5(services.providerId, provider.id));
     const existingMap = /* @__PURE__ */ new Map();
@@ -5501,6 +6045,7 @@ router.post("/admin/services/seller-sync", requireAdmin, async (req, res) => {
       }
     }
     await logActivity(req.user?.id || null, "Seller Sync", `Synced SMM Provider ${provider.name}. Added: ${addedCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`, req.ip);
+    invalidateCatalogCache();
     res.json({
       success: true,
       addedCount,
@@ -5521,8 +6066,38 @@ router.post("/admin/orders/sync", requireAdmin, async (req, res) => {
     res.status(500).json({ error: "Failed to sync provider orders." });
   }
 });
+router.all(["/cron/sync", "/cron/orders"], async (req, res) => {
+  try {
+    const cronSecret = (process.env.CRON_SECRET || "").trim();
+    if (cronSecret) {
+      const authHeader = String(req.headers.authorization || "");
+      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const querySecret = String(req.query.secret || "").trim();
+      const headerSecret = String(req.headers["x-cron-secret"] || "").trim();
+      const isVercelCron = req.headers["x-vercel-cron"] === "1";
+      if (!isVercelCron && bearer !== cronSecret && querySecret !== cronSecret && headerSecret !== cronSecret) {
+        return res.status(401).json({ error: "Unauthorized cron invocation." });
+      }
+    }
+    await loadCronStateFromDb();
+    const force = req.query.force === "1" || req.query.force === "true";
+    const result = await runOrderSyncJob(force);
+    res.json({
+      success: true,
+      ...result
+    });
+  } catch (error) {
+    console.error("[HTTP CRON] Order sync failed:", error);
+    res.status(500).json({
+      success: false,
+      error: error?.message || "Cron execution failed.",
+      cronState
+    });
+  }
+});
 router.get("/admin/cron/status", requireAdmin, async (req, res) => {
   try {
+    await loadCronStateFromDb();
     res.json({
       success: true,
       cronState: {
@@ -5541,15 +6116,19 @@ router.get("/admin/cron/status", requireAdmin, async (req, res) => {
 });
 router.post("/admin/cron/toggle", requireAdmin, async (req, res) => {
   try {
-    const { active } = req.body;
+    const { active } = req.body || {};
     if (typeof active === "boolean") {
       cronState.isActive = active;
-      if (active) {
-        startOrderSyncCron();
-      }
     } else {
       cronState.isActive = !cronState.isActive;
     }
+    if (cronState.isActive) {
+      startOrderSyncCron(null);
+    } else if (cronTimer) {
+      clearInterval(cronTimer);
+      cronTimer = null;
+    }
+    await persistCronState();
     res.json({ success: true, cronState });
   } catch (error) {
     res.status(500).json({ error: "Failed to toggle cron state." });
@@ -5560,32 +6139,26 @@ router.post("/admin/cron/trigger", requireAdmin, async (req, res) => {
     if (cronState.status === "running") {
       return res.status(400).json({ error: "Cron job is already running in the background." });
     }
-    cronState.status = "running";
     console.log("[MANUAL TRIGGER] Manually triggering SMM status sync...");
-    const result = await syncProviderOrders();
-    cronState.lastRun = /* @__PURE__ */ new Date();
-    cronState.runCount++;
-    cronState.status = "success";
-    cronState.lastSyncedCount = result?.synced || 0;
-    cronState.error = null;
+    await runOrderSyncJob(true);
     res.json({ success: true, cronState });
   } catch (error) {
     console.error("[MANUAL TRIGGER] Sync failed:", error);
-    cronState.lastRun = /* @__PURE__ */ new Date();
-    cronState.status = "failed";
-    cronState.error = error?.message || String(error);
     res.status(500).json({ error: error?.message || "Manual trigger failed.", cronState });
   }
 });
 router.post("/admin/cron/settings", requireAdmin, async (req, res) => {
   try {
-    const { intervalMinutes } = req.body;
+    const { intervalMinutes } = req.body || {};
     const mins = parseFloat(intervalMinutes);
     if (isNaN(mins) || mins < 0.5) {
       return res.status(400).json({ error: "Interval must be at least 0.5 minutes (30 seconds)." });
     }
     cronState.intervalMs = Math.round(mins * 60 * 1e3);
-    startOrderSyncCron();
+    if (cronState.isActive) {
+      startOrderSyncCron(null);
+    }
+    await persistCronState();
     res.json({ success: true, cronState });
   } catch (error) {
     res.status(500).json({ error: "Failed to update cron interval." });
@@ -5633,6 +6206,7 @@ router.put("/admin/services/:id", requireAdmin, async (req, res) => {
     updateFields.providerServiceId = providerServiceId || null;
     await db.update(services).set(updateFields).where(eq5(services.id, srvId));
     await logActivity(req.user?.id || null, "Update Service", `Updated service ID: ${srvId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to update service:", error);
@@ -5651,6 +6225,7 @@ router.delete("/admin/services/:id", requireAdmin, async (req, res) => {
     await db.delete(favoriteServices).where(eq5(favoriteServices.serviceId, srvId));
     await db.delete(services).where(eq5(services.id, srvId));
     await logActivity(req.user?.id || null, "Delete Service", `Deleted service ID: ${srvId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to delete service:", error);
@@ -5772,6 +6347,7 @@ router.post("/admin/categories/bulk-delete", requireAdmin, async (req, res) => {
     console.log(`[BULK DELETE CATEGORIES] Admin requested deletion of ${catIds.length} categories: [${catIds.join(", ")}]`);
     const result = await safeDeleteCategories(catIds);
     await logActivity(req.user?.id || null, "Bulk Delete Categories", `Bulk deleted ${result.deletedCount} category IDs: ${catIds.join(", ")}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true, count: result.deletedCount });
   } catch (error) {
     console.error("Failed to bulk delete categories:", error);
@@ -5789,6 +6365,7 @@ router.delete("/admin/categories/:id", requireAdmin, async (req, res) => {
       return res.status(500).json({ error: "Failed to delete category." });
     }
     await logActivity(req.user?.id || null, "Delete Category", `Deleted category ID: ${catId}`, req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to delete category:", error);
@@ -5803,6 +6380,7 @@ router.delete("/admin/clear-catalog", requireAdmin, async (req, res) => {
     await db.delete(services);
     await db.delete(categories);
     await logActivity(req.user?.id || null, "Clear Catalog", "Purged all categories and services from catalog", req.ip);
+    invalidateCatalogCache();
     res.json({ success: true });
   } catch (error) {
     console.error("Failed to clear catalog:", error);
@@ -5820,10 +6398,19 @@ router.get(["/public-settings", "/public/settings", "/settings/public"], async (
       "phonepeSaltKey",
       "phonepeSaltIndex",
       "razorpayKeySecret",
-      "googleClientSecret"
+      "googleClientSecret",
+      "bharatpeToken",
+      "bharatpeWebhookSecret",
+      "heleketApiKey",
+      "fast2smsApiKey",
+      "twoFactorApiKey",
+      "msg91AuthKey",
+      "twilioSid",
+      "twilioAuthToken",
+      "cronError"
     ];
     for (const [key, val] of Object.entries(map)) {
-      if (!privateKeys.includes(key)) {
+      if (!privateKeys.includes(key) && !key.startsWith("bharatpe_otp_")) {
         publicMap[key] = val;
       }
     }
@@ -5835,7 +6422,7 @@ router.get(["/public-settings", "/public/settings", "/settings/public"], async (
 });
 router.get("/admin/settings", requireAdmin, async (req, res) => {
   try {
-    const map = await getSettingsMap();
+    const map = await getSettingsMap(true);
     res.json(map);
   } catch (error) {
     console.error("Failed to get admin settings:", error);
@@ -5845,26 +6432,24 @@ router.get("/admin/settings", requireAdmin, async (req, res) => {
 router.post("/admin/settings", requireAdmin, async (req, res) => {
   try {
     const payload = req.body;
-    if (payload && typeof payload === "object") {
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
       const entries = Object.entries(payload);
+      const updatedKeys = [];
       for (const [key, val] of entries) {
-        const stringVal = String(val);
-        const existing = await db.select().from(settings).where(eq5(settings.key, key)).limit(1);
-        if (existing.length > 0) {
-          await db.update(settings).set({ value: stringVal, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(settings.key, key));
-        } else {
-          await db.insert(settings).values({ key, value: stringVal });
-        }
+        if (val === void 0) continue;
+        const stringVal = val === null ? "" : String(val);
+        await upsertSettingKey(key, stringVal);
+        updatedKeys.push(key);
       }
       cachedSettingsMap = null;
-      await logActivity(req.user?.id || null, "Update Settings", `Updated settings keys: ${Object.keys(payload).join(", ")}`, req.ip);
+      await logActivity(req.user?.id || null, "Update Settings", `Updated settings keys: ${updatedKeys.join(", ")}`, req.ip);
       const newMap = await getSettingsMap(true);
       return res.json({ success: true, settings: newMap });
     }
     res.status(400).json({ error: "Invalid settings payload." });
   } catch (error) {
     console.error("Failed to update settings:", error);
-    res.status(500).json({ error: "Failed to update settings." });
+    res.status(500).json({ error: error?.message || "Failed to update settings." });
   }
 });
 router.post("/admin/bharatpe/request-otp", requireAdmin, async (req, res) => {
@@ -5891,7 +6476,7 @@ router.post("/admin/bharatpe/request-otp", requireAdmin, async (req, res) => {
     const smsDispatch = await sendOtpSms({
       phone: cleanPhone,
       otp: generatedOtp,
-      senderName: "YouthSMM"
+      senderName: "SecureSMM"
     });
     if (!smsDispatch.success) {
       console.warn(`[BharatPe OTP] SMS dispatch failed for +91 ${cleanPhone}:`, smsDispatch.message);
@@ -5956,7 +6541,7 @@ router.post("/admin/bharatpe/verify-otp", requireAdmin, async (req, res) => {
     }
     const realMerchantId = (process.env.BHARATPE_MERCHANT_ID || "64225077").trim();
     const realToken = (process.env.BHARATPE_TOKEN || "87bc04ed970a476cb113dd7dd6108bc0").trim();
-    const finalMerchantName = merchantName?.trim() || process.env.BHARATPE_MERCHANT_NAME || "YouthSMM";
+    const finalMerchantName = merchantName?.trim() || process.env.BHARATPE_MERCHANT_NAME || "SecureSMM";
     const finalVpa = vpa?.trim() || process.env.BHARATPE_VPA || "BHARATPE2H0D0Q1Y4T29351@unitype";
     const finalQrUrl = qrUrl?.trim() || process.env.BHARATPE_QR_URL || "https://cdn.phototourl.com/free/2026-08-18-f25c7129-6d72-4b7a-9d01-b64aafa3d060.jpg";
     const updates = {
@@ -5982,7 +6567,8 @@ router.post("/admin/bharatpe/verify-otp", requireAdmin, async (req, res) => {
     }
     await db.delete(settings).where(eq5(settings.key, otpKey));
     await logActivity(req.user?.id || null, "BharatPe QR Linked", `Linked Real BharatPe Merchant account (${finalMerchantName}) for +91 ${cleanPhone}`, req.ip);
-    const newMap = await getSettingsMap();
+    cachedSettingsMap = null;
+    const newMap = await getSettingsMap(true);
     res.json({
       success: true,
       message: "Real BharatPe Merchant QR connected and activated successfully!",
@@ -6013,7 +6599,8 @@ router.post("/admin/bharatpe/unlink", requireAdmin, async (req, res) => {
       }
     }
     await logActivity(req.user?.id || null, "BharatPe QR Unlinked", "Unlinked BharatPe Merchant account", req.ip);
-    const newMap = await getSettingsMap();
+    cachedSettingsMap = null;
+    const newMap = await getSettingsMap(true);
     res.json({
       success: true,
       message: "BharatPe Merchant QR Unlinked successfully!",

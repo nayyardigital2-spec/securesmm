@@ -2155,15 +2155,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
       {/* Admin Content Area */}
       <main className="flex-1 p-3 sm:p-5 md:p-6 lg:p-8 w-full min-w-0 max-w-full overflow-y-auto">
         {/* PREMIUM ADMIN HEADER BAR */}
-        <div className={`mb-8 ${
+        <div className={`mb-5 sm:mb-8 ${
           adminTheme === 'espresso'
             ? 'bg-[#211c19] border-[#352b25] text-[#f5f0eb] shadow-xl'
             : adminTheme === 'light'
             ? 'bg-white border-gray-200/90 text-gray-800 shadow-xs'
             : 'bg-[#15181E] border-[#272B33] text-white shadow-xl'
-        } border rounded-2xl p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 select-none relative overflow-hidden`}>
-          <div className="absolute top-0 right-0 w-64 h-64 bg-rose-500/5 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-64 h-64 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
+        } border rounded-2xl p-4 sm:p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 select-none relative overflow-hidden`}>
+          <div
+            className="absolute top-0 right-0 w-64 h-64 rounded-full pointer-events-none"
+            style={{ background: 'radial-gradient(circle, rgba(244,63,94,0.08) 0%, transparent 70%)' }}
+          />
+          <div
+            className="absolute bottom-0 left-0 w-64 h-64 rounded-full pointer-events-none"
+            style={{ background: 'radial-gradient(circle, rgba(245,158,11,0.08) 0%, transparent 70%)' }}
+          />
           
           <div className="space-y-1 relative z-10">
             <div className="flex items-center space-x-2">
@@ -2236,7 +2242,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
             </button>
 
             {/* 3-Way Direct Text Click Theme Selector (Espresso / Dark / Light) */}
-            <div className={`flex items-center p-1 rounded-xl border text-xs font-bold ${
+            <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start w-full sm:w-auto gap-1 p-1 rounded-xl border text-xs font-bold ${
               adminTheme === 'espresso'
                 ? 'bg-[#181310] border-[#352b25]'
                 : adminTheme === 'light'
@@ -4314,8 +4320,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                         </div>
 
                         {/* Importer List Table */}
-                        <div className="max-h-[500px] overflow-y-auto rounded-xl border border-white/5">
-                          <table className="w-full text-left border-collapse">
+                        <div className="max-h-[500px] overflow-y-auto overflow-x-auto touch-scroll-x rounded-xl border border-white/5">
+                          <table className="w-full min-w-[640px] text-left border-collapse">
                             <thead className="sticky top-0 bg-[#080c16] z-10">
                               <tr className="border-b border-white/10 bg-[#080c16] text-gray-400 text-xs font-bold uppercase tracking-wider">
                                 <th className="px-4 py-3 text-center w-12">
@@ -6095,8 +6101,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onGoToUse
                     </div>
 
                     {/* Preview Table */}
-                    <div className="max-h-[500px] overflow-y-auto rounded-xl border border-[#2A2A2A]">
-                      <table className="w-full text-left border-collapse">
+                    <div className="max-h-[500px] overflow-y-auto overflow-x-auto touch-scroll-x rounded-xl border border-[#2A2A2A]">
+                      <table className="w-full min-w-[640px] text-left border-collapse">
                         <thead className="sticky top-0 bg-[#141414] z-10">
                           <tr className="border-b border-[#2A2A2A] bg-[#141414] text-gray-400 text-[10px] font-bold uppercase tracking-wider">
                             <th className="px-4 py-3 text-center w-12">Select</th>

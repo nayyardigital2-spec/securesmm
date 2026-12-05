@@ -599,7 +599,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`,
           onChange={(e) => setInputMessage(e.target.value)}
           placeholder="e.g. 12345 cancel"
           disabled={loading}
-          className={`flex-1 px-4 py-2.5 sm:py-3 rounded-2xl text-xs sm:text-sm font-semibold focus:outline-none transition-all ${
+          className={`min-w-0 flex-1 px-4 py-2.5 sm:py-3 rounded-2xl text-xs sm:text-sm font-semibold focus:outline-none transition-all ${
             isDarkMode
               ? 'bg-[#191C22] border border-[#272B33] focus:border-red-500 text-white placeholder-gray-500'
               : 'bg-gray-100 border border-gray-200 focus:border-red-500 text-gray-900 placeholder-gray-400'
@@ -620,7 +620,7 @@ ${sampleOrderId} shows completed — Showing Completed Without Complete`,
   );
 
   if (isEmbedded) {
-    return <div className="w-full h-[650px] max-w-4xl mx-auto">{chatContent}</div>;
+    return <div className="w-full h-[72dvh] min-h-[460px] sm:h-[650px] max-w-4xl mx-auto">{chatContent}</div>;
   }
 
   return (

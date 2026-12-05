@@ -185,15 +185,15 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
   return (
     <div className="w-full max-w-4xl mx-auto pb-12 space-y-6 min-w-0 animate-in fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div className="flex items-center space-x-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 shrink-0">
-            <Wallet className="w-6 h-6" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center space-x-3 sm:space-x-3.5 min-w-0">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 shrink-0">
+            <Wallet className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center space-x-2 flex-wrap gap-1">
               <h1
-                className={`text-xl sm:text-2xl font-black ${
+                className={`text-lg sm:text-2xl font-black ${
                   isDarkMode ? 'text-white' : 'text-gray-900'
                 } tracking-tight`}
               >
@@ -204,7 +204,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
               </span>
             </div>
             <p
-              className={`text-xs font-semibold ${
+              className={`text-[11px] sm:text-xs font-semibold ${
                 isDarkMode ? 'text-gray-400' : 'text-gray-500'
               } mt-0.5`}
             >
@@ -214,7 +214,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
         </div>
 
         <div
-          className={`px-4 py-2.5 rounded-2xl border flex items-center space-x-3 ${
+          className={`w-full sm:w-auto px-4 py-2.5 rounded-2xl border flex items-center justify-between sm:justify-start space-x-3 ${
             isDarkMode
               ? 'bg-[#15181E] border-[#272B33]'
               : 'bg-white border-gray-200'
@@ -223,7 +223,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
           <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
             Your Balance:
           </span>
-          <span className="font-mono font-black text-emerald-400 text-lg tabular-nums">
+          <span className="font-mono font-black text-emerald-400 text-base sm:text-lg tabular-nums">
             {formatAmount(user?.balance || 0)}
           </span>
         </div>
@@ -306,7 +306,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                   placeholder={`Enter amount (min ₹${minDepositRequired})`}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className={`w-full pl-10 pr-4 py-4 rounded-2xl font-mono font-black text-2xl tabular-nums focus:outline-none transition-all box-border ${
+                  className={`w-full pl-10 pr-4 py-3.5 sm:py-4 rounded-2xl font-mono font-black text-xl sm:text-2xl tabular-nums focus:outline-none transition-all box-border ${
                     isDarkMode
                       ? 'bg-[#191C22] border border-[#272B33] text-white placeholder-gray-600 focus:border-emerald-500'
                       : 'bg-white border border-gray-300 text-gray-900 placeholder-gray-400 focus:border-emerald-500'
@@ -322,7 +322,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                       key={q}
                       type="button"
                       onClick={() => setAmount(q.toString())}
-                      className={`px-3.5 py-2.5 rounded-xl text-xs font-bold font-mono tabular-nums transition-all cursor-pointer ${
+                      className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-bold font-mono tabular-nums transition-all cursor-pointer flex-1 sm:flex-none min-w-[68px] ${
                         amount === q.toString()
                           ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
                           : isDarkMode
@@ -381,7 +381,7 @@ export const AddFundsSection: React.FC<AddFundsSectionProps> = ({
                 <div className="flex flex-col items-center justify-center space-y-4 py-2">
                   {/* Coral/Teal BharatPe Standee Card */}
                   <div
-                    className="w-64 rounded-[2rem] p-4 border border-[#02a08b]/30 shadow-2xl relative overflow-hidden flex flex-col items-center select-none"
+                    className="w-full max-w-[260px] rounded-[2rem] p-4 border border-[#02a08b]/30 shadow-2xl relative overflow-hidden flex flex-col items-center select-none"
                     style={{
                       background:
                         'linear-gradient(171deg, #f26c5f 63%, #017f6e 63%)',

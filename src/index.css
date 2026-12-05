@@ -71,10 +71,12 @@ body {
   position: relative;
 }
 
-/* Mobile Touch Target minimum sizing */
+/* Mobile Touch Target minimum sizing without distorting checkboxes or inline badges */
 @media (max-width: 640px) {
-  button, input, select, textarea, a {
-    min-height: 38px;
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    min-height: 40px;
   }
 }
 
@@ -783,9 +785,85 @@ body {
   .ai-launcher-bounce,
   .animate-pulse-glow,
   .animate-pulse,
-  .animate-ping {
+  .animate-ping,
+  .css-logo-glow,
+  .css-logo-shimmer,
+  .css-fade-in-up,
+  .css-ticker-slide,
+  .css-modal-pop {
     animation: none !important;
   }
+}
+
+/* Lightweight compositor-only animations (zero JS animation runtime needed on /) */
+@keyframes cssFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.css-fade-in-up {
+  animation: cssFadeInUp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cssTickerSlide {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.css-ticker-slide {
+  animation: cssTickerSlide 0.24s ease-out both;
+}
+
+@keyframes cssModalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.css-modal-pop {
+  animation: cssModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cssLogoGlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.12);
+  }
+}
+.css-logo-glow {
+  animation: cssLogoGlow 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes cssLogoShimmer {
+  0%, 60% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(140%) skewX(-20deg);
+  }
+}
+.css-logo-shimmer {
+  animation: cssLogoShimmer 3.8s ease-in-out infinite;
+  will-change: transform;
 }
 
 

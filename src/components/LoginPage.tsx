@@ -1,8 +1,6 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import {
   Lock,
-  Sparkles,
   Eye,
   EyeOff,
   Mail,
@@ -12,16 +10,12 @@ import {
   CheckCircle,
   Users,
   ArrowRight,
-  ShieldCheck,
-  Zap,
-  Globe,
   LogIn,
   UserPlus,
   Menu,
   Star,
   Send,
   HelpCircle,
-  FileText
 } from 'lucide-react';
 import { Service } from '../types.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -65,7 +59,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [publicSettings, setPublicSettings] = useState<any>({});
 
-  const [services, setServices] = useState<Service[]>(() => getCachedPublicServices());
+  const [services, setServices] = useState<Service[]>([]);
   const [loadingServices, setLoadingServices] = useState(false);
   const [visibleServiceCount, setVisibleServiceCount] = useState(50);
   const [search, setSearch] = useState('');
@@ -247,26 +241,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     }
   };
 
-  // Background prefetch public services on mount so modal opens instantaneously
+  // Idle background prefetch of public services without blocking or re-rendering /
   useEffect(() => {
     let cancelled = false;
-    const prefetch = () => {
-      if (getCachedPublicServices().length === 0) {
-        setLoadingServices(true);
+    const warmCache = () => {
+      if (!cancelled) {
+        fetchPublicServices().catch(() => {});
       }
-      fetchPublicServices()
-        .then((data) => {
-          if (!cancelled && Array.isArray(data)) {
-            setServices(data);
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (!cancelled) setLoadingServices(false);
-        });
     };
 
-    const timer = window.setTimeout(prefetch, 120);
+    const win = window as any;
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(warmCache, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(warmCache, 1400);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -274,18 +266,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   }, []);
 
   useEffect(() => {
-    if (showServicesModal) {
-      setVisibleServiceCount(50);
-      if (services.length === 0) {
-        setLoadingServices(true);
-      }
-      fetchPublicServices(services.length === 0)
-        .then((data) => {
-          if (Array.isArray(data)) setServices(data);
-        })
-        .catch((err) => console.error(err))
-        .finally(() => setLoadingServices(false));
+    if (!showServicesModal) return;
+    setVisibleServiceCount(50);
+    const cached = getCachedPublicServices();
+    if (cached.length > 0) {
+      setServices(cached);
+    } else {
+      setLoadingServices(true);
     }
+    fetchPublicServices(cached.length === 0)
+      .then((data) => {
+        if (Array.isArray(data)) setServices(data);
+      })
+      .catch((err) => console.error(err))
+      .finally(() => setLoadingServices(false));
   }, [showServicesModal]);
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -349,30 +343,47 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
     setForgotMessage(`Password reset link sent to ${forgotEmail}. Please check your inbox or spam folder.`);
   };
 
-  const categories = ['All', ...Array.from(new Set(services.map((s) => s.categoryName || 'General')))];
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(services.map((s) => s.categoryName || 'General')))],
+    [services]
+  );
 
-  const filteredServices = services.filter((s) => {
-    const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase());
-    const cat = s.categoryName || 'General';
-    const matchesCategory = filterCategory === 'All' || cat === filterCategory;
-    return matchesSearch && matchesCategory;
-  });
+  const filteredServices = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return services.filter((s) => {
+      const matchesSearch = !q || s.name.toLowerCase().includes(q) || String(s.id).includes(q);
+      const cat = s.categoryName || 'General';
+      const matchesCategory = filterCategory === 'All' || cat === filterCategory;
+      return matchesSearch && matchesCategory;
+    });
+  }, [services, search, filterCategory]);
 
   const displayError = localError || (authError ? (typeof authError === 'string' ? authError : authError.message) : null);
 
-  const visibleServices = filteredServices.slice(0, visibleServiceCount);
+  const visibleServices = useMemo(
+    () => filteredServices.slice(0, visibleServiceCount),
+    [filteredServices, visibleServiceCount]
+  );
 
   return (
     <div className="min-h-screen bg-[#101010] text-[#F5F5F5] flex flex-col justify-between font-sans relative overflow-x-hidden selection:bg-[#FF3030] selection:text-white">
-      {/* Subtle Ambient Red Radial Glows */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] sm:w-[700px] h-[300px] sm:h-[350px] bg-[#FF3030]/10 rounded-full blur-[120px] sm:blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-0 right-0 w-[340px] sm:w-[500px] h-[250px] sm:h-[300px] bg-[#FF3030]/5 rounded-full blur-[100px] sm:blur-[120px] pointer-events-none" />
+      {/* Lightweight CSS Ambient Red Radial Glows (Zero GPU blur pass) */}
+      <div
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[760px] h-[360px] pointer-events-none"
+        style={{ background: 'radial-gradient(ellipse at top center, rgba(255,48,48,0.12) 0%, rgba(255,48,48,0) 70%)' }}
+        aria-hidden="true"
+      />
+      <div
+        className="absolute bottom-0 right-0 w-[340px] sm:w-[520px] h-[260px] sm:h-[320px] pointer-events-none"
+        style={{ background: 'radial-gradient(circle at bottom right, rgba(255,48,48,0.06) 0%, rgba(255,48,48,0) 70%)' }}
+        aria-hidden="true"
+      />
 
       {/* Top Floating Navbar: #1C1C1C with #2A2A2A border */}
       <header className="w-full max-w-6xl mx-auto pt-3 sm:pt-6 px-3 sm:px-6 lg:px-8 z-30">
-        <div className="bg-[#1C1C1C]/90 backdrop-blur-md border border-[#2A2A2A] shadow-xl rounded-2xl sm:rounded-3xl px-3.5 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+        <div className="bg-[#1C1C1C]/95 border border-[#2A2A2A] shadow-xl rounded-2xl sm:rounded-3xl px-3 sm:px-5 py-2 sm:py-3 flex items-center justify-between gap-2">
           {/* Brand Logo */}
-          <div className="flex items-center space-x-2.5 cursor-pointer">
+          <div className="flex items-center space-x-2 min-w-0 cursor-pointer">
             {websiteLogo ? (
               <img src={websiteLogo} alt={websiteName || 'SecureSMM'} className="h-8 max-w-[140px] object-contain" referrerPolicy="no-referrer" />
             ) : (
@@ -381,10 +392,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           </div>
 
           {/* Header Action Links & Hamburger Menu */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
+          <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
             <button
+              type="button"
               onClick={() => setShowServicesModal(true)}
-              className="hidden sm:inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white hover:bg-white/5 border border-[#2A2A2A] transition-all cursor-pointer shadow-xs"
+              className="inline-flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-gray-200 hover:text-white hover:bg-white/5 border border-[#2A2A2A] transition-colors cursor-pointer shadow-xs"
             >
               <Eye className="w-3.5 h-3.5 text-[#FF3030]" />
               <span>Services</span>
@@ -394,7 +406,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               href="https://t.me/securesmmtursted"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white hover:bg-white/5 border border-[#2A2A2A] transition-all shadow-xs"
+              className="hidden sm:inline-flex items-center space-x-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-gray-300 hover:text-white hover:bg-white/5 border border-[#2A2A2A] transition-colors shadow-xs"
             >
               <Send className="w-3.5 h-3.5 text-sky-400" />
               <span>Telegram</span>
@@ -402,9 +414,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
             {/* Hamburger Menu Toggle */}
             <button
+              type="button"
               onClick={() => setShowMenuDrawer(!showMenuDrawer)}
               aria-label="Toggle Menu"
-              className="p-2 rounded-xl border border-[#2A2A2A] hover:bg-[#252525] text-gray-200 transition-colors cursor-pointer active:scale-95 shadow-sm"
+              className="min-w-[40px] min-h-[40px] p-2 rounded-xl border border-[#2A2A2A] hover:bg-[#252525] text-gray-200 transition-colors cursor-pointer active:scale-95 shadow-sm flex items-center justify-center"
             >
               {showMenuDrawer ? <X className="w-5 h-5 text-gray-200" /> : <Menu className="w-5 h-5 text-gray-200" />}
             </button>
@@ -412,61 +425,51 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         </div>
 
         {/* Dropdown Navigation Drawer */}
-        <AnimatePresence>
-          {showMenuDrawer && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="mt-2 bg-[#1C1C1C] border border-[#2A2A2A] rounded-2xl shadow-2xl p-3 flex flex-col space-y-1 text-sm font-medium z-40"
+        {showMenuDrawer && (
+          <div className="mt-2 bg-[#1C1C1C] border border-[#2A2A2A] rounded-2xl shadow-2xl p-2.5 flex flex-col space-y-1 text-sm font-medium z-40 css-modal-pop">
+            <button
+              type="button"
+              onClick={() => {
+                setShowServicesModal(true);
+                setShowMenuDrawer(false);
+              }}
+              className="min-h-[44px] flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-colors text-left cursor-pointer"
             >
-              <button
-                onClick={() => {
-                  setShowServicesModal(true);
-                  setShowMenuDrawer(false);
-                }}
-                className="flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-all text-left cursor-pointer"
-              >
-                <Eye className="w-4 h-4 text-[#FF3030]" />
-                <span>Browse Services List</span>
-              </button>
-              <a
-                href="https://t.me/securesmmtursted"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-all text-left cursor-pointer"
-              >
-                <Send className="w-4 h-4 text-sky-400" />
-                <span>Telegram Support</span>
-              </a>
-              <button
-                onClick={() => {
-                  setShowForgotModal(true);
-                  setShowMenuDrawer(false);
-                }}
-                className="flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-all text-left cursor-pointer"
-              >
-                <HelpCircle className="w-4 h-4 text-amber-400" />
-                <span>Forgot Password?</span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <Eye className="w-4 h-4 text-[#FF3030]" />
+              <span>Browse Services List</span>
+            </button>
+            <a
+              href="https://t.me/securesmmtursted"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-colors text-left cursor-pointer"
+            >
+              <Send className="w-4 h-4 text-sky-400" />
+              <span>Telegram Support</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForgotModal(true);
+                setShowMenuDrawer(false);
+              }}
+              className="min-h-[44px] flex items-center space-x-2.5 px-3.5 py-2.5 rounded-xl hover:bg-[#252525] hover:text-[#FF3030] text-gray-300 transition-colors text-left cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4 text-amber-400" />
+              <span>Forgot Password?</span>
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main Content Area: 2-Column Responsive Layout */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 z-10 box-border">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-center">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-10 z-10 box-border">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-center">
           
           {/* ========================================================================= */}
           {/* LEFT SIDE: HERO SECTION */}
           {/* ========================================================================= */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
-            className="md:col-span-6 lg:col-span-7 flex flex-col space-y-5 sm:space-y-6 text-left"
-          >
+          <div className="md:col-span-6 lg:col-span-7 flex flex-col space-y-4 sm:space-y-6 text-left css-fade-in-up">
             {/* Badge: MAIN SMM PROVIDER */}
             <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-[#FF3030]/10 border border-[#FF3030]/30 text-[#FF5050] shadow-xs self-start">
               <span className="w-2 h-2 rounded-full bg-[#FF3030] animate-pulse" />
@@ -476,19 +479,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
 
             {/* Heading */}
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-[1.12] font-display">
+            <h1 className="text-[1.7rem] leading-[1.15] sm:text-4xl lg:text-5xl font-black text-white tracking-tight font-display">
               Grow Safely With SecureSMM
               <br />
               <span className="text-[#FF3030]">Powerful Social Media Solutions</span>
             </h1>
 
             {/* Description */}
-            <p className="text-sm sm:text-base text-gray-300 leading-relaxed font-normal max-w-xl">
+            <p className="text-xs sm:text-base text-gray-300 leading-relaxed font-normal max-w-xl">
               Experience next-generation social media growth with SecureSMM — where encrypted checkout meets real-time automated delivery. Boost Instagram, YouTube, Telegram &amp; Facebook safely with zero password access, direct wholesale rates, and 24/7 priority support.
             </p>
 
             {/* Two Action Buttons */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
               {/* Bold Red Button: Create Account */}
               <button
                 type="button"
@@ -503,7 +506,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     el?.focus();
                   }, 200);
                 }}
-                className="px-6 py-3.5 rounded-2xl bg-[#FF3030] hover:bg-[#E02424] text-white font-bold text-sm shadow-lg shadow-[#FF3030]/25 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-[0.99]"
+                className="min-h-[46px] px-6 py-3 rounded-2xl bg-[#FF3030] hover:bg-[#E02424] text-white font-bold text-sm shadow-lg shadow-[#FF3030]/25 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-[0.99]"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>Create Account</span>
@@ -513,7 +516,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               <button
                 type="button"
                 onClick={() => setShowServicesModal(true)}
-                className="px-6 py-3.5 rounded-2xl bg-[#1C1C1C] hover:bg-[#252525] border border-[#2A2A2A] text-gray-200 font-bold text-sm shadow-xs transition-all cursor-pointer flex items-center justify-center space-x-2 hover:border-[#FF3030]/40 active:scale-[0.99]"
+                className="min-h-[46px] px-6 py-3 rounded-2xl bg-[#1C1C1C] hover:bg-[#252525] border border-[#2A2A2A] text-gray-200 font-bold text-sm shadow-xs transition-all cursor-pointer flex items-center justify-center space-x-2 hover:border-[#FF3030]/40 active:scale-[0.99]"
               >
                 <span>Browse all services</span>
                 <ArrowRight className="w-4 h-4 text-gray-400" />
@@ -521,23 +524,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
 
             {/* Live-order/service ticker */}
-            <div className="pt-2">
+            <div className="pt-1 sm:pt-2">
               <LoginLiveTicker />
             </div>
-          </motion.div>
+          </div>
 
           {/* ========================================================================= */}
           {/* RIGHT SIDE: AUTHENTICATION FORM + RATING */}
           {/* ========================================================================= */}
-          <motion.div
+          <div
             id="auth-form-card"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: 'easeOut', delay: 0.05 }}
-            className="md:col-span-6 lg:col-span-5 w-full flex flex-col items-center space-y-4"
+            className="md:col-span-6 lg:col-span-5 w-full flex flex-col items-center space-y-4 css-fade-in-up"
           >
             {/* Form Card: #1C1C1C with #2A2A2A border & red accent glow */}
-            <div className="w-full bg-[#1C1C1C] rounded-3xl border border-[#2A2A2A] shadow-2xl shadow-black/80 ring-1 ring-[#FF3030]/15 p-6 sm:p-8 relative">
+            <div className="w-full bg-[#1C1C1C] rounded-3xl border border-[#2A2A2A] shadow-2xl shadow-black/80 ring-1 ring-[#FF3030]/15 p-5 sm:p-8 relative">
               {/* Segmented Tab Switcher */}
               <div className="grid grid-cols-2 bg-[#141414] p-1.5 rounded-2xl border border-[#2A2A2A] mb-6 gap-1">
                 <button
@@ -879,7 +879,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 <span className="font-bold text-white">24/7</span> support
               </p>
             </div>
-          </motion.div>
+          </div>
         </div>
       </main>
       
@@ -955,98 +955,82 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       )}
 
       {/* Forgot Password Modal */}
-      <AnimatePresence>
-        {showForgotModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowForgotModal(false)}
-              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-            />
+      {showForgotModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setShowForgotModal(false)}
+            className="absolute inset-0 bg-black/55 backdrop-blur-xs"
+          />
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-md bg-white border border-gray-100 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <h3 className="text-base font-bold text-gray-900">Reset your password</h3>
+          <div className="w-full max-w-md bg-white border border-gray-100 rounded-3xl overflow-hidden shadow-2xl relative z-10 p-6 text-left css-modal-pop">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <h3 className="text-base font-bold text-gray-900">Reset your password</h3>
+              <button
+                type="button"
+                onClick={() => setShowForgotModal(false)}
+                aria-label="Close Reset Password Modal"
+                className="min-w-[36px] min-h-[36px] p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {forgotMessage ? (
+              <div className="py-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                  <CheckCircle className="w-6 h-6" />
+                </div>
+                <p className="text-xs text-gray-600 leading-relaxed font-medium">{forgotMessage}</p>
                 <button
-                  onClick={() => setShowForgotModal(false)}
-                  className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    setShowForgotModal(false);
+                    setForgotMessage(null);
+                  }}
+                  className="w-full min-h-[44px] py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  Back to Login
                 </button>
               </div>
-
-              {forgotMessage ? (
-                <div className="py-6 text-center space-y-4">
-                  <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-                    <CheckCircle className="w-6 h-6" />
-                  </div>
-                  <p className="text-xs text-gray-600 leading-relaxed font-medium">{forgotMessage}</p>
-                  <button
-                    onClick={() => {
-                      setShowForgotModal(false);
-                      setForgotMessage(null);
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
-                  >
-                    Back to Login
-                  </button>
+            ) : (
+              <form onSubmit={handleForgotSubmit} className="py-4 space-y-4">
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  Enter the email address registered with your account. We'll send you verification instructions.
+                </p>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">
+                    Registered Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-gray-900 placeholder-gray-400 focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none text-xs transition-all"
+                  />
                 </div>
-              ) : (
-                <form onSubmit={handleForgotSubmit} className="py-4 space-y-4">
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Enter the email address registered with your account. We'll send you verification instructions.
-                  </p>
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider block">
-                      Registered Email
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-200 text-gray-900 placeholder-gray-400 focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none text-xs transition-all"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md shadow-red-500/20 transition-all cursor-pointer"
-                  >
-                    Send Reset Link
-                  </button>
-                </form>
-              )}
-            </motion.div>
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md shadow-red-500/20 transition-all cursor-pointer"
+                >
+                  Send Reset Link
+                </button>
+              </form>
+            )}
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* Interactive Services Inspection Modal */}
-      <AnimatePresence>
-        {showServicesModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowServicesModal(false)}
-              className="absolute inset-0 bg-black/65 backdrop-blur-sm"
-            />
+      {showServicesModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            onClick={() => setShowServicesModal(false)}
+            className="absolute inset-0 bg-black/65 backdrop-blur-xs"
+          />
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              className="w-full max-w-4xl bg-white border border-gray-100 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[90dvh] sm:max-h-[85vh] z-10 text-left"
-            >
+          <div className="w-full max-w-4xl bg-white border border-gray-100 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col max-h-[90dvh] sm:max-h-[85vh] z-10 text-left css-modal-pop">
               <div className="px-4 py-4 sm:p-6 border-b border-gray-100 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="text-base sm:text-lg font-bold text-gray-900 font-display truncate">
@@ -1208,10 +1192,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   Close Catalog
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };

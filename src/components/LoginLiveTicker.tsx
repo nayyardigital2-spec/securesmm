@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { CheckCircle2, Zap, Clock, TrendingUp, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Zap, Clock } from 'lucide-react';
 import {
   TikTokColorIcon,
   InstagramIcon,
@@ -172,43 +171,37 @@ export const LoginLiveTicker: React.FC = () => {
       </div>
 
       {/* Animated Order Item */}
-      <div className="h-14 sm:h-12 relative overflow-hidden flex items-center">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeOrder.id}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.28, ease: 'easeOut' }}
-            className="w-full flex items-center justify-between gap-2"
-          >
-            <div className="flex items-center space-x-2.5 min-w-0 flex-1">
-              <div className="w-8 h-8 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center flex-shrink-0 font-bold">
-                <Zap className="w-4 h-4 fill-current" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center space-x-1.5 flex-wrap">
-                  <span className="font-mono font-bold text-[11px] text-gray-900">{activeOrder.id}</span>
-                  {getPlatformBadge(activeOrder.platform)}
-                  <span className="text-[11px] font-extrabold text-red-600 font-mono">{activeOrder.quantity}</span>
-                </div>
-                <p className="text-[11px] text-gray-500 truncate font-medium mt-0.5" title={activeOrder.service}>
-                  {activeOrder.service}
-                </p>
-              </div>
+      <div className="min-h-[3.5rem] sm:min-h-[3rem] relative flex items-center">
+        <div
+          key={activeOrder.id}
+          className="w-full flex items-center justify-between gap-2 css-ticker-slide"
+        >
+          <div className="flex items-center space-x-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center flex-shrink-0 font-bold">
+              <Zap className="w-4 h-4 fill-current" />
             </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center space-x-1.5 flex-wrap gap-y-0.5">
+                <span className="font-mono font-bold text-[11px] text-gray-900 tabular-nums">{activeOrder.id}</span>
+                {getPlatformBadge(activeOrder.platform)}
+                <span className="text-[11px] font-extrabold text-red-600 font-mono tabular-nums">{activeOrder.quantity}</span>
+              </div>
+              <p className="text-[11px] text-gray-500 truncate font-medium mt-0.5" title={activeOrder.service}>
+                {activeOrder.service}
+              </p>
+            </div>
+          </div>
 
-            <div className="flex flex-col items-end flex-shrink-0 text-right">
-              <span className="text-[10px] font-mono text-gray-400 flex items-center space-x-0.5">
-                <Clock className="w-2.5 h-2.5 inline mr-0.5" />
-                {activeOrder.timeAgo}
-              </span>
-              <span className="text-[10px] font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded mt-0.5">
-                {activeOrder.speed}
-              </span>
-            </div>
-          </motion.div>
-        </AnimatePresence>
+          <div className="flex flex-col items-end flex-shrink-0 text-right">
+            <span className="text-[10px] font-mono text-gray-400 flex items-center space-x-0.5 tabular-nums">
+              <Clock className="w-2.5 h-2.5 inline mr-0.5" />
+              {activeOrder.timeAgo}
+            </span>
+            <span className="text-[10px] font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded mt-0.5 whitespace-nowrap">
+              {activeOrder.speed}
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Platform Chips Strip */}

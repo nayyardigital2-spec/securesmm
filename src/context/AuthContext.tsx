@@ -1,14 +1,9 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useTransition } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, lazy, Suspense } from 'react';
 import { User as DbUser } from '../types.ts';
 import { getApiUrl } from '../lib/api.ts';
-import {
-  ClerkProvider,
-  useUser as useClerkUser,
-  useAuth as useClerkAuth,
-  useClerk,
-  useSignIn as useClerkSignIn,
-  useSignUp as useClerkSignUp,
-} from '@clerk/clerk-react';
+import type { ClerkState } from './ClerkAuthBridge.tsx';
+
+const ClerkAuthBridge = lazy(() => import('./ClerkAuthBridge.tsx'));
 
 export interface AuthContextType {
   firebaseUser: { uid: string; email?: string; displayName?: string } | null;
@@ -76,8 +71,12 @@ async function parseResponseData(res: Response): Promise<{ data: any; errorText?
   return { data: null, errorText: rawText.slice(0, 150) || 'Server error.' };
 }
 
-// Inner Auth Provider that connects with Clerk Hooks if Clerk is loaded
-const InnerAuthProvider: React.FC<{ children: React.ReactNode; isClerkActive: boolean }> = ({ children, isClerkActive }) => {
+// Inner Auth Provider that connects with Clerk state when Clerk is active
+const InnerAuthProvider: React.FC<{
+  children: React.ReactNode;
+  isClerkActive: boolean;
+  clerkState?: ClerkState;
+}> = ({ children, isClerkActive, clerkState }) => {
   const [token, setToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return (
@@ -115,31 +114,13 @@ const InnerAuthProvider: React.FC<{ children: React.ReactNode; isClerkActive: bo
   });
   const [authError, setAuthError] = useState<any | null>(null);
 
-  // Optional Clerk hooks (only active when Clerk is loaded)
-  let clerkUser: any = null;
-  let isClerkLoaded = false;
-  let isClerkSignedIn = false;
-  let clerkGetToken: any = null;
-  let clerk: any = null;
-  let signInHook: any = null;
-  let signUpHook: any = null;
-
-  if (isClerkActive) {
-    try {
-      const clerkUserData = useClerkUser();
-      const clerkAuthData = useClerkAuth();
-      clerk = useClerk();
-      signInHook = useClerkSignIn();
-      signUpHook = useClerkSignUp();
-
-      clerkUser = clerkUserData.user;
-      isClerkLoaded = clerkUserData.isLoaded && clerkAuthData.isLoaded;
-      isClerkSignedIn = !!clerkAuthData.isSignedIn;
-      clerkGetToken = clerkAuthData.getToken;
-    } catch (e) {
-      console.warn('Clerk hooks initialization notice:', e);
-    }
-  }
+  const clerkUser = isClerkActive ? clerkState?.clerkUser ?? null : null;
+  const isClerkLoaded = isClerkActive ? Boolean(clerkState?.isClerkLoaded) : false;
+  const isClerkSignedIn = isClerkActive ? Boolean(clerkState?.isClerkSignedIn) : false;
+  const clerkGetToken = isClerkActive ? clerkState?.clerkGetToken ?? null : null;
+  const clerk = isClerkActive ? clerkState?.clerk ?? null : null;
+  const signInHook = isClerkActive ? clerkState?.signInHook ?? null : null;
+  const signUpHook = isClerkActive ? clerkState?.signUpHook ?? null : null;
 
   const clearAuthError = () => setAuthError(null);
 
@@ -649,11 +630,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   if (isClerkKeyConfigured) {
     return (
-      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/">
-        <InnerAuthProvider isClerkActive={true}>
-          {children}
-        </InnerAuthProvider>
-      </ClerkProvider>
+      <Suspense fallback={null}>
+        <ClerkAuthBridge
+          publishableKey={CLERK_PUBLISHABLE_KEY}
+          renderChildren={(clerkState) => (
+            <InnerAuthProvider isClerkActive={true} clerkState={clerkState}>
+              {children}
+            </InnerAuthProvider>
+          )}
+        />
+      </Suspense>
     );
   }
 
